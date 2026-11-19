@@ -143,6 +143,14 @@ defmodule Tightbeam.Harness do
   """
   @callback harness_exit_error?(term()) :: boolean()
 
+  @doc """
+  Whether a `session/update` is this harness's turn-end report: one
+  notification per ended harness turn, independent of any prompt response
+  (stale-turn settlement v1.1 §1). A harness without one is not subject to
+  the missing-response rule (R6); v3 R15 bounds it.
+  """
+  @callback turn_end_report?(map()) :: boolean()
+
   @optional_callbacks conversation_directory: 0,
                       preflight_launch: 3,
                       check_launch: 3,
@@ -151,6 +159,7 @@ defmodule Tightbeam.Harness do
                       records_tool_calls?: 0,
                       running_model_tuning_supported?: 0,
                       harness_exit_error?: 1,
+                      turn_end_report?: 1,
                       submission_text_limit: 0,
                       session_load_meta: 2,
                       project_session_identity: 3,
