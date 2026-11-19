@@ -1087,9 +1087,16 @@ defmodule Tightbeam.HarnessHealth do
   defp typed_redelivery_failure_class(_reason), do: nil
 
   @doc "Record classified turn-failure evidence inside the turn's terminal transaction."
-  @spec observe_turn_failure_in_txn(Txn.t(), map(), map(), term(), term()) ::
+  @spec observe_turn_failure_in_txn(Txn.t(), map(), map(), term(), term(), keyword()) ::
           nil | (-> :ok)
-  def observe_turn_failure_in_txn(%Txn{} = txn, session, turn, failed_stage, reason) do
+  def observe_turn_failure_in_txn(
+        %Txn{} = txn,
+        session,
+        turn,
+        failed_stage,
+        reason,
+        opts \\ []
+      ) do
     diagnostic = ErrorDiagnostic.of(reason)
     reason = ErrorDiagnostic.classified(reason)
     pre_request_refusal? = pre_request_model_selection_refusal?(failed_stage, reason, diagnostic)
@@ -1100,7 +1107,8 @@ defmodule Tightbeam.HarnessHealth do
         # The terminal failure path has no assistant output. Preserve a
         # message-bearing unclassified failure so the next successful turn on
         # this harness and host can act as the bounded recovery signal.
-        unless pre_request_refusal? or pi_typed_failure? do
+        unless pre_request_refusal? or pi_typed_failure? or
+                 Keyword.get(opts, :defer_redelivery, false) do
           Wakes.record_health_redelivery_source_in_txn(txn, turn.seq, "unclassified")
         end
 
@@ -1149,7 +1157,8 @@ defmodule Tightbeam.HarnessHealth do
             :model -> {:model_scoped, nil}
           end
 
-        unless pre_request_refusal? or pi_typed_failure? do
+        unless pre_request_refusal? or pi_typed_failure? or
+                 Keyword.get(opts, :defer_redelivery, false) do
           redelivery_failure_class =
             case typed_redelivery_failure_class(reason) do
               ^failure_class -> failure_class
