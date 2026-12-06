@@ -5,6 +5,9 @@ defmodule Tightbeam.Harness.ClaudeCliReadinessTest do
 
   @moduletag :tmp_dir
 
+  # F1 class A (art_b5ff92cd): tmp_dir inside the test sandbox.
+  setup {Tightbeam.TestCase, :sandbox_tmp_dir}
+
   setup %{tmp_dir: root} do
     modules = Path.join(root, "node_modules")
     package = Path.join(modules, "@agentclientprotocol/claude-agent-acp")
