@@ -249,7 +249,7 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
 
     case String.trim(result) do
       "" -> []
-      json -> Jason.decode!(json)
+      json -> JSON.decode!(json)
     end
   end
 
