@@ -2,24 +2,23 @@ defmodule Tightbeam.ReleaseTagWorkflowTest do
   use Tightbeam.TestCase, async: false
 
   @root Path.expand("..", __DIR__)
-  @script Path.join(@root, "scripts/validate_release_tag.sh")
 
   test "a 0.1 release tag binds its version, build count, and current main" do
     fixture = git_fixture!("0.1.8", "main")
     git!(fixture.repo, ["push", "origin", "#{fixture.parent}:refs/heads/0.1.8"])
 
     assert {_, 0} =
-             command("sh", [@script, "v0.1.8+#{fixture.build}", fixture.head], cd: fixture.repo)
+             validate_release_tag(["v0.1.8+#{fixture.build}", fixture.head], cd: fixture.repo)
 
     for invalid <- ["v0.1.8", "v0.1.8+#{fixture.build + 1}", "v0.1.9+#{fixture.build}"] do
-      {_output, status} = command("sh", [@script, invalid, fixture.head], cd: fixture.repo)
+      {_output, status} = validate_release_tag([invalid, fixture.head], cd: fixture.repo)
       assert status != 0
     end
 
     advance_canonical!(fixture)
 
     {_output, status} =
-      command("sh", [@script, "v0.1.8+#{fixture.build}", fixture.head], cd: fixture.repo)
+      validate_release_tag(["v0.1.8+#{fixture.build}", fixture.head], cd: fixture.repo)
 
     assert status != 0
   end
@@ -29,12 +28,12 @@ defmodule Tightbeam.ReleaseTagWorkflowTest do
     git!(fixture.repo, ["push", "origin", "#{fixture.parent}:refs/heads/0.2.0"])
 
     assert {_, 0} =
-             command("sh", [@script, "v0.2.0+#{fixture.build}", fixture.head], cd: fixture.repo)
+             validate_release_tag(["v0.2.0+#{fixture.build}", fixture.head], cd: fixture.repo)
 
     advance_canonical!(fixture)
 
     {_output, status} =
-      command("sh", [@script, "v0.2.0+#{fixture.build}", fixture.head], cd: fixture.repo)
+      validate_release_tag(["v0.2.0+#{fixture.build}", fixture.head], cd: fixture.repo)
 
     assert status != 0
   end
@@ -42,20 +41,20 @@ defmodule Tightbeam.ReleaseTagWorkflowTest do
   test "canonical staging and publication accept the selected SHA only while it is on main" do
     fixture = git_fixture!("0.1.17", "main")
     tag = "v0.1.17+#{fixture.build}"
-    args = [@script, tag, fixture.head, "--selected-candidate"]
+    args = [tag, fixture.head, "--selected-candidate"]
 
-    assert {_, 0} = command("sh", args, cd: fixture.repo)
+    assert {_, 0} = validate_release_tag(args, cd: fixture.repo)
     advance_canonical!(fixture)
     git!(fixture.repo, ["checkout", "--detach", fixture.head])
 
-    assert {_, 0} = command("sh", args, cd: fixture.repo)
-    {output, status} = command("sh", Enum.drop(args, -1), cd: fixture.repo)
+    assert {_, 0} = validate_release_tag(args, cd: fixture.repo)
+    {output, status} = validate_release_tag(Enum.drop(args, -1), cd: fixture.repo)
     assert status != 0
     assert output =~ "is not the canonical refs/heads/main tip"
 
     for invalid <- ["v0.1.17+#{fixture.build + 1}", "v0.1.18+#{fixture.build}"] do
       {_, status} =
-        command("sh", [@script, invalid, fixture.head, "--selected-candidate"], cd: fixture.repo)
+        validate_release_tag([invalid, fixture.head, "--selected-candidate"], cd: fixture.repo)
 
       assert status != 0
     end
@@ -67,7 +66,7 @@ defmodule Tightbeam.ReleaseTagWorkflowTest do
     git!(fixture.repo, ["update-ref", "refs/remotes/origin/main", fixture.head])
     git!(fixture.repo, ["checkout", "--detach", fixture.head])
 
-    {output, status} = command("sh", args, cd: fixture.repo)
+    {output, status} = validate_release_tag(args, cd: fixture.repo)
     assert status != 0
     assert output =~ "is not in canonical refs/heads/main history at #{divergent}"
   end
@@ -150,6 +149,20 @@ defmodule Tightbeam.ReleaseTagWorkflowTest do
   end
 
   defp command(executable, arguments, options) do
-    System.cmd(executable, arguments, Keyword.merge([stderr_to_stdout: true], options))
+    Tightbeam.TestIsolation.cmd(
+      executable,
+      arguments,
+      Keyword.merge([stderr_to_stdout: true], options)
+    )
+  end
+
+  # Scripts outside test/ run only through run_script!/3 with a literal path
+  # (F1, wi_34a7be66).
+  defp validate_release_tag(arguments, options) do
+    Tightbeam.TestIsolation.run_script!(
+      "scripts/validate_release_tag.sh",
+      arguments,
+      Keyword.merge([stderr_to_stdout: true], options)
+    )
   end
 end

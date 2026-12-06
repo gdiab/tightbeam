@@ -12,7 +12,7 @@ defmodule Tightbeam.ReleaseCookieResolutionTest do
       Path.join(System.tmp_dir!(), "tb-real-release-#{System.unique_integer([:positive])}")
 
     {out, status} =
-      System.cmd(mix, ["release", "--overwrite", "--path", release_dir],
+      Tightbeam.TestIsolation.cmd(mix, ["release", "--overwrite", "--path", release_dir],
         env: [{"MIX_ENV", "prod"}],
         stderr_to_stdout: true
       )
@@ -32,7 +32,7 @@ defmodule Tightbeam.ReleaseCookieResolutionTest do
       ~s{unless Node.alive?() or System.get_env("RELEASE_COOKIE"), do: IO.puts("local release eval")}
 
     {out, status} =
-      System.cmd(launcher, ["eval", expr],
+      Tightbeam.TestIsolation.cmd(launcher, ["eval", expr],
         env: [{"RELEASE_DISTRIBUTION", "sname"}, {"RELEASE_COOKIE", "synthetic-unused"}],
         stderr_to_stdout: true
       )
@@ -45,7 +45,7 @@ defmodule Tightbeam.ReleaseCookieResolutionTest do
     launcher: launcher
   } do
     for verb <- ~w(rpc remote stop restart pid) do
-      {out, status} = System.cmd(launcher, [verb], stderr_to_stdout: true)
+      {out, status} = Tightbeam.TestIsolation.cmd(launcher, [verb], stderr_to_stdout: true)
       assert status == 64, out
       assert out =~ "Distributed commands are unavailable"
     end

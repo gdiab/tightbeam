@@ -244,16 +244,22 @@ jobs:
       - name: mix compile
         run: mix compile
 
-      - name: mix test
-        run: scripts/verify_mix.sh
-
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
 
-      - name: cargo test
-        working-directory: cli
-        run: cargo test
+      # The test gate runs cargo offline inside the test sandbox (F1,
+      # wi_34a7be66), so every crate, dev-dependencies included, is fetched here.
+      - name: cargo fetch (suite prerequisite)
+        run: |
+          cargo fetch --manifest-path cli/Cargo.toml
+          cargo fetch --locked --manifest-path native/topline_unicode/Cargo.toml
+          cargo fetch --locked --manifest-path native/tightbeam_native/Cargo.toml
+
+      # mix test AND cargo test, both inside scripts/test_sandbox.sh: neither may
+      # run with the runner's real HOME, environment or PATH.
+      - name: mix test and cargo test
+        run: scripts/verify_mix.sh
 
       # Records what a full suite leaves on disk, to size the floor above.
       - name: Disk used by the suite (diagnostic)

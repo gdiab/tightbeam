@@ -4993,7 +4993,11 @@ defmodule Tightbeam.GatewayTest do
     [launcher | launcher_args] = Keyword.fetch!(launch_opts, :cmd)
 
     _port =
-      Port.open({:spawn_executable, launcher}, [:binary, :exit_status, {:args, launcher_args}])
+      Tightbeam.TestIsolation.port_open({:spawn_executable, launcher}, [
+        :binary,
+        :exit_status,
+        {:args, launcher_args}
+      ])
 
     :ok =
       Tightbeam.HarnessProcess.capture_identity(
@@ -8448,10 +8452,13 @@ defmodule Tightbeam.GatewayTest do
 
     assert template_rail =~ ~s(archetypes = ["<name>.<name>-role"])
 
-    assert {"2\n", 0} = System.cmd("git", ["rev-list", "--count", "HEAD"], cd: identity_dir)
+    assert {"2\n", 0} =
+             Tightbeam.TestIsolation.cmd("git", ["rev-list", "--count", "HEAD"], cd: identity_dir)
 
     assert {"kungfu-scaffold: demo|user:flynn|user-flynn@tightbeam.local\n", 0} =
-             System.cmd("git", ["log", "-1", "--format=%s|%an|%ae"], cd: identity_dir)
+             Tightbeam.TestIsolation.cmd("git", ["log", "-1", "--format=%s|%an|%ae"],
+               cd: identity_dir
+             )
 
     before = Map.new(expected_relatives, &{&1, File.read!(Path.join(identity_dir, &1))})
 
@@ -8465,8 +8472,11 @@ defmodule Tightbeam.GatewayTest do
                  end
 
     assert Map.new(expected_relatives, &{&1, File.read!(Path.join(identity_dir, &1))}) == before
-    assert {"2\n", 0} = System.cmd("git", ["rev-list", "--count", "HEAD"], cd: identity_dir)
-    assert {"", 0} = System.cmd("git", ["status", "--short"], cd: identity_dir)
+
+    assert {"2\n", 0} =
+             Tightbeam.TestIsolation.cmd("git", ["rev-list", "--count", "HEAD"], cd: identity_dir)
+
+    assert {"", 0} = Tightbeam.TestIsolation.cmd("git", ["status", "--short"], cd: identity_dir)
   end
 
   test "invalid spawn overrides fail before spinup or any session side effect", ctx do

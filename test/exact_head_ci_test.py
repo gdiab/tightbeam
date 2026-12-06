@@ -253,11 +253,17 @@ class ExactHeadCI(unittest.TestCase):
         self.assertNotIn('FULL_SUITE', self.text)
         job = self.jobs['test']
         steps = job.split('\n      - ')
+        # F1 r3 L1b: cargo test runs inside scripts/verify_mix.sh, through the test
+        # sandbox, so the full Rust suite still gates the job; its crates are
+        # fetched first because the sandbox runs cargo offline.
         for command in ('run: cargo build --release', 'run: scripts/verify_mix.sh',
-                        'run: cargo test'):
+                        'cargo fetch --manifest-path cli/Cargo.toml'):
             matching = [step for step in steps if command in step]
             self.assertEqual(len(matching), 1, command)
             self.assertNotRegex(matching[0], r'(?m)^        if:', command)
+        self.assertNotIn('run: cargo test', job)
+        verify = (WORKFLOW.parents[2] / 'scripts/verify_mix.sh').read_text()
+        self.assertIn('"$script_dir/test_sandbox.sh" cargo test --manifest-path cli/Cargo.toml', verify)
         condition = re.search(r'(?m)^    if: (.*)$', job).group(1)
         for event in ('pull_request', 'merge_group', 'push', 'workflow_dispatch'):
             self.assertTrue(evaluate(condition, {

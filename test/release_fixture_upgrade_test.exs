@@ -65,7 +65,7 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
 
     port = boot(runtime, db, true)
     pid = await_checkpoint(port)
-    assert {_, 0} = System.cmd("kill", ["-KILL", pid])
+    assert {_, 0} = Tightbeam.TestIsolation.cmd("kill", ["-KILL", pid])
     assert {137, false, _output} = await_exit(port)
 
     assert provider_schema?(db) == schema_existed?
@@ -102,7 +102,10 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
     runtime = fixture_runtime()
     db = Path.join(runtime.base, "state.db")
     dump = Path.join(@fixtures, filename)
-    assert {"", 0} = System.cmd("sqlite3", ["-batch", "-bail", db, ".read \"#{dump}\""])
+
+    assert {"", 0} =
+             Tightbeam.TestIsolation.cmd("sqlite3", ["-batch", "-bail", db, ".read \"#{dump}\""])
+
     assert intact?(db)
     {runtime, db}
   end
@@ -121,7 +124,7 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
           {"TB_UPGRADE_ACCOUNTS", if(accounts?, do: "1", else: "0")}
         ]
 
-    Port.open({:spawn_executable, runtime.executable}, [
+    Tightbeam.TestIsolation.port_open({:spawn_executable, runtime.executable}, [
       :binary,
       :exit_status,
       :stderr_to_stdout,
@@ -185,7 +188,9 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
   end
 
   defp sqlite(db, statement) do
-    assert {result, 0} = System.cmd("sqlite3", ["-batch", "-bail", db, statement])
+    assert {result, 0} =
+             Tightbeam.TestIsolation.cmd("sqlite3", ["-batch", "-bail", db, statement])
+
     result
   end
 end
