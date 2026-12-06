@@ -104,6 +104,44 @@ defmodule Tightbeam.QuotaRelease do
     end
   end
 
+  @doc """
+  Compatibility entry point for a named quota-park release.
+
+  A named release applies only while the key is parked. It delegates to the
+  guarded release path above so standing reasons, durable release evidence and
+  re-admission remain identical for every release trigger. The historical
+  result shape is retained for callers that only need to distinguish a
+  released, held or already-unparked key.
+  """
+  @spec release_named_in_txn(Txn.t(), String.t(), String.t(), String.t(), map()) ::
+          :released | :held | :not_parked
+  def release_named_in_txn(
+        %Txn{} = txn,
+        incident_id,
+        harness,
+        host,
+        %{cause: cause, actor: actor} = detail
+      )
+      when is_binary(incident_id) and is_binary(harness) and is_binary(host) do
+    key = {Harness.parse!(harness).id(), "shared", host}
+
+    if HarnessProcess.parked_in_txn?(txn, key) do
+      extra_detail = Map.drop(detail, [:cause, :actor])
+
+      case release_in_txn(txn, incident_id, harness, host,
+             cause: cause,
+             actor: actor,
+             detail: extra_detail,
+             readmit: true
+           ) do
+        :admission_resumed -> :released
+        {:held, _reasons} -> :held
+      end
+    else
+      :not_parked
+    end
+  end
+
   defp unmark_quota_fence_in_txn(txn, key, incident_id) do
     if Txn.q(
          txn,
