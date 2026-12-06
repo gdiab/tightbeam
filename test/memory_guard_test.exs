@@ -1389,9 +1389,11 @@ defmodule Tightbeam.MemoryGuardTest do
     defp main!(ctx, user, sid \\ nil) do
       key = Org.personal_session_key(user)
 
+      # Display names are unique (Org); production names a further Main
+      # "Main (2)" and so on, and the guard never reads them.
       Org.create(ctx.db, %{
         session_key: key,
-        display_name: "Main",
+        display_name: "Main (#{user})",
         kind: "main",
         is_built_in: true,
         owner_user_id: user,
