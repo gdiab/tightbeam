@@ -46,7 +46,7 @@ defmodule Tightbeam.JobTraceTest do
         (id, subject, holderKey, openedBySession, openedAt, state, workItemId,
          reviewsAssignmentId)
       VALUES
-        ('asg_review', 'review', 'reviewer', 'reviewer', 4, 'open', 'wi_trace',
+        ('asg_review', 'review', 'reviewer', 'owner-session', 4, 'open', 'wi_trace',
          'asg_direct');
 
       INSERT INTO assignment_files (assignmentId, path)
@@ -196,6 +196,9 @@ defmodule Tightbeam.JobTraceTest do
 
     # Completion stores an event report even when its personal recipient is absent.
     notice_id = terminal_notice_id(completion.id)
+    # The independent review's durable opener owns the item and receives exactly
+    # one review-completion notice while the reviewer remains its holder.
+    review_notice_id = terminal_notice_id(review_completion.id)
     # The evidence-qualified code completion closes asg_bad and stores its own report.
     bad_notice_id = terminal_notice_id(bad_completion.id)
 
@@ -237,6 +240,20 @@ defmodule Tightbeam.JobTraceTest do
                [notice_id]
              )
 
+    assert %{
+             state: "pending",
+             session_key: "owner-session",
+             assignment_id: "asg_review",
+             condition_kind: nil
+           } = Tightbeam.Wakes.get(db, review_notice_id)
+
+    assert {:ok, [[1]]} =
+             DB.query(
+               db,
+               "SELECT COUNT(*) FROM wakes WHERE wakeId=?1 AND assignmentId='asg_review'",
+               [review_notice_id]
+             )
+
     source_cancellations =
       trace(db, {:user, "owner"}, "wi_trace").timeline
       |> Enum.filter(&(&1.type == "wake_canceled" and &1.id not in [notice_id, bad_notice_id]))
@@ -276,7 +293,7 @@ defmodule Tightbeam.JobTraceTest do
     assert direct.files == ["a.ex", "z.ex"]
     assert direct.openerRef == "user:owner"
     assert direct.currentCoordinationParentRef == nil
-    assert review.openerRef == "session:reviewer"
+    assert review.openerRef == "session:owner-session"
     assert review.reviewsAssignmentId == "asg_direct"
 
     Enum.each(trace.timeline, &assert_entry_schema/1)

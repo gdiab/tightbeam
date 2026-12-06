@@ -281,7 +281,7 @@ defmodule Tightbeam.PeopleMessagesTest do
     assert %{"answer_disposition" => "advice", "revision" => 1} = JSON.decode!(old)
   end
 
-  test "decision advice leaves the request open until its named decider answers", %{db: db} do
+  test "a named-owner answer remains advice without ruling authority", %{db: db} do
     request =
       Escalation.operator_ask(db, %{
         verb: "operator-ask",
@@ -300,44 +300,50 @@ defmodule Tightbeam.PeopleMessagesTest do
 
     bind_remote(db, id)
 
-    advice = event("answer", "advice", %{"answer" => "yes"})
-    assert %{accepted: true} = call(db, @relay, "event", advice)
-
-    assert {:ok, [["open"]]} =
-             DB.query(db, "SELECT status FROM decision_requests WHERE id=?1", [request.id])
-
     answer = event("answer", "ruling", %{"answer" => "yes"})
     answer = put_in(answer, ["speaker", "address"], "user:" <> @owner)
     assert %{accepted: true} = call(db, @relay, "event", answer)
     assert %{accepted: true, duplicate: true} = call(db, @relay, "event", answer)
 
-    assert {:ok, [[ruling_wake]]} =
+    assert {:ok, [[payload, advice_wake]]} =
              DB.query(
                db,
-               "SELECT wakeId FROM people_events WHERE kind='answer' AND event='ruling'"
+               "SELECT payload,wakeId FROM people_events WHERE kind='answer' AND event='ruling'"
              )
 
-    request_id = request.id
+    assert %{"answer_disposition" => "advice"} = JSON.decode!(payload)
 
     assert %{
              state: "pending",
-             condition_kind: "escalation-ruled",
-             condition_scope: ^request_id
-           } = Wakes.get(db, ruling_wake)
+             session_key: @sender,
+             class: "fyi",
+             condition_kind: nil,
+             condition_scope: nil
+           } = Wakes.get(db, advice_wake)
 
     assert {:ok, prompt} =
-             DB.transaction(db, &Tightbeam.Wakes.delivery_prompt_in_txn(&1, ruling_wake))
+             DB.transaction(db, &Tightbeam.Wakes.delivery_prompt_in_txn(&1, advice_wake))
 
     assert prompt =~ "Fixture Person"
-    assert prompt =~ ~s("answer_disposition":"ruled")
+    assert prompt =~ ~s("answer_disposition":"advice")
 
-    assert {:ok, [[0]]} =
+    assert {:ok, [[1, 0, 0]]} =
              DB.query(
                db,
-               "SELECT COUNT(*) FROM wakes WHERE prompt LIKE '%answer_disposition%ruled%'"
+               """
+               SELECT
+                 (SELECT COUNT(*) FROM people_events e JOIN wakes w ON w.wakeId=e.wakeId
+                  WHERE e.kind='answer' AND e.event='ruling' AND w.sessionKey=?1
+                    AND w.class='fyi' AND w.conditionKind IS NULL),
+                 (SELECT COUNT(*) FROM wakes
+                  WHERE conditionKind='escalation-ruled' AND conditionScope=?2),
+                 (SELECT COUNT(*) FROM condition_facts
+                  WHERE kind='escalation-ruled' AND scope=?2)
+               """,
+               [@sender, request.id]
              )
 
-    assert {:ok, [["ruled", "user:" <> @owner, "accept"]]} =
+    assert {:ok, [["open", nil, nil]]} =
              DB.query(db, "SELECT status,ruledBy,decision FROM decision_requests WHERE id=?1", [
                request.id
              ])
