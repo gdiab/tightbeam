@@ -5633,6 +5633,46 @@ defmodule Tightbeam.RulesTest do
     # A review of another assignment does not satisfy the producer's predicate.
     assert {:ok, %{matched: false}} = Rules.evaluate_predicate(ctx.db, predicate)
 
+    report_review = assignment(ctx, reviewer.session_key, {:user, "flynn"}, reviews: producer.id)
+
+    {:ok, _} =
+      DB.query(ctx.db, "UPDATE assignments SET workItemId=?2 WHERE id=?1", [
+        report_review.id,
+        "wi_revision_binding"
+      ])
+
+    report =
+      record_revision_artifact(
+        ctx,
+        reviewer.session_key,
+        report_review.id,
+        "wi_revision_binding",
+        hash
+      )
+
+    own_report_fyi = [
+      missing_refs_fyi,
+      fyi_line(
+        "artifact #{report.artifact_id} was produced by this review card, " <>
+          "not by assignment #{producer.id} that it reviews"
+      )
+    ]
+
+    assert %{
+             attest: %{artifactId: report_id, verdictKind: "changes-requested"},
+             fyi: ^own_report_fyi
+           } =
+             revision_verdict(
+               ctx,
+               reviewer.session_key,
+               report_review.id,
+               report.artifact_id,
+               hash,
+               "changes-requested"
+             )
+
+    assert report_id == report.artifact_id
+
     valid =
       revision_verdict(
         ctx,

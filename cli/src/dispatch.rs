@@ -892,6 +892,8 @@ fn build_unobserved_request(command: &Command) -> Result<RequestSpec, String> {
             handle,
             host,
             work_item_id,
+            limit_fallback,
+            limit_fallback_reason,
         } => {
             let mut params = vec![
                 string_field("displayName", display_name),
@@ -911,6 +913,11 @@ fn build_unobserved_request(command: &Command) -> Result<RequestSpec, String> {
                 ("handle", handle.clone().map(Some)),
                 ("host", host.clone().map(Some)),
                 ("workItemId", work_item_id.clone().map(Some)),
+                ("limitFallback", limit_fallback.clone().map(Some)),
+                (
+                    "limitFallbackReason",
+                    limit_fallback_reason.clone().map(Some),
+                ),
             ] {
                 match value {
                     Some(Some(value)) => params.push(string_field(name, &value)),
@@ -1074,6 +1081,16 @@ fn build_unobserved_request(command: &Command) -> Result<RequestSpec, String> {
                     string_field("setting", "set_host"),
                     string_field("host", host),
                 ],
+                TuneControl::LimitFallback { state, reason } => {
+                    let mut params = vec![
+                        string_field("setting", "set_limit_fallback"),
+                        string_field("limitFallback", state),
+                    ];
+                    if let Some(reason) = reason {
+                        params.push(string_field("limitFallbackReason", reason));
+                    }
+                    params
+                }
             };
             Ok(request(
                 identity,
@@ -1754,6 +1771,7 @@ fn build_unobserved_request(command: &Command) -> Result<RequestSpec, String> {
             verdict,
             note,
             commit_refs,
+            receipts,
             artifact_id,
             content_sha256,
             wait_id,
@@ -1775,6 +1793,12 @@ fn build_unobserved_request(command: &Command) -> Result<RequestSpec, String> {
                 params.push(format!(
                     "\"commitRefs\":{}",
                     serde_json::to_string(value).expect("commit refs are JSON serializable")
+                ));
+            }
+            if !receipts.is_empty() {
+                params.push(format!(
+                    "\"receipts\":{}",
+                    serde_json::to_string(receipts).expect("receipts are JSON serializable")
                 ));
             }
             if let Some(value) = artifact_id {
@@ -2225,6 +2249,13 @@ fn build_unobserved_request(command: &Command) -> Result<RequestSpec, String> {
                 format!("\"isAdmin\":{admin}"),
             ],
         )),
+        Command::Users { identity } => Ok(request(identity, "users", vec![], vec![])),
+        Command::RemoveUser { identity, user_id } => Ok(request(
+            identity,
+            "remove-user",
+            vec![],
+            vec![string_field("userId", user_id)],
+        )),
         Command::ConfigGet { identity, setting } => Ok(request(
             identity,
             "config",
@@ -2239,7 +2270,11 @@ fn build_unobserved_request(command: &Command) -> Result<RequestSpec, String> {
             setting,
             value,
         } => {
-            let encoded_value = if setting == "default-priority" {
+            // A number is sent bare. The owner-alert settings send "" as a
+            // string: it clears the setting.
+            let encoded_value = if setting == "default-priority"
+                || (setting == "owner-alert-stall-ms" && !value.is_empty())
+            {
                 format!("\"value\":{value}")
             } else {
                 string_field("value", value)
@@ -4595,6 +4630,8 @@ fn command_identity(command: &Command) -> Option<&Identity> {
         | Command::IdentityApply { identity, .. }
         | Command::Onboard { identity, .. }
         | Command::AddUser { identity, .. }
+        | Command::Users { identity }
+        | Command::RemoveUser { identity, .. }
         | Command::ApproveDevice { identity, .. }
         | Command::DenyDevice { identity, .. }
         | Command::RevokeDevice { identity, .. }
@@ -6602,6 +6639,65 @@ mod tests {
             ]),
             r#"{"as":"builder","verb":"attest","params":{"assignmentId":"asg_1","kind":"completion","commitRefs":[{"commit":"abc123","repo":"lab1:/src/repo"}]}}"#
         );
+        assert_eq!(
+            body(&[
+                "attest",
+                "asg_1",
+                "--kind",
+                "verdict",
+                "--verdict",
+                "verified",
+                "--receipt",
+                "art_b:bbbb",
+                "--receipt",
+                "art_a:aaaa",
+                "--as",
+                "builder",
+            ]),
+            r#"{"as":"builder","verb":"attest","params":{"assignmentId":"asg_1","kind":"verdict","verdictKind":"verified","receipts":["art_b:bbbb","art_a:aaaa"]}}"#
+        );
+        for (args, message) in [
+            (
+                &[
+                    "attest",
+                    "asg_1",
+                    "--kind",
+                    "progress",
+                    "--receipt",
+                    "art_a:aaaa",
+                ][..],
+                "--receipt is only valid with --kind verdict --verdict verified",
+            ),
+            (
+                &[
+                    "attest",
+                    "asg_1",
+                    "--kind",
+                    "verdict",
+                    "--verdict",
+                    "approved",
+                    "--receipt",
+                    "art_a:aaaa",
+                ][..],
+                "--receipt is only valid with --kind verdict --verdict verified",
+            ),
+            (
+                &[
+                    "attest",
+                    "asg_1",
+                    "--kind",
+                    "verdict",
+                    "--verdict",
+                    "verified",
+                    "--receipt",
+                    "",
+                ][..],
+                "--receipt requires <artifactId>:<sha256>",
+            ),
+        ] {
+            let args = args.iter().map(|arg| (*arg).to_owned()).collect();
+            assert_eq!(args::parse(args).err().as_deref(), Some(message));
+        }
     }
 
     #[test]
@@ -7029,6 +7125,46 @@ mod tests {
             ]),
             r#"{"asUser":"flynn","verb":"config","params":{"action":"set","setting":"default-priority","value":6}}"#
         );
+        assert_eq!(
+            body(&[
+                "config",
+                "set",
+                "owner-alerts-user",
+                "george",
+                "--as-user",
+                "flynn"
+            ]),
+            r#"{"asUser":"flynn","verb":"config","params":{"action":"set","setting":"owner-alerts-user","value":"george"}}"#
+        );
+        assert_eq!(
+            body(&[
+                "config",
+                "set",
+                "owner-alert-stall-ms",
+                "7200000",
+                "--as-user",
+                "flynn"
+            ]),
+            r#"{"asUser":"flynn","verb":"config","params":{"action":"set","setting":"owner-alert-stall-ms","value":7200000}}"#
+        );
+        assert_eq!(
+            body(&[
+                "config",
+                "get",
+                "owner-alert-stall-ms",
+                "--as-user",
+                "flynn"
+            ]),
+            r#"{"asUser":"flynn","verb":"config","params":{"action":"get","setting":"owner-alert-stall-ms"}}"#
+        );
+        for setting in ["owner-alerts-user", "owner-alert-stall-ms"] {
+            assert_eq!(
+                body(&["config", "set", setting, "", "--as-user", "flynn"]),
+                format!(
+                    r#"{{"asUser":"flynn","verb":"config","params":{{"action":"set","setting":"{setting}","value":""}}}}"#
+                )
+            );
+        }
     }
 
     #[test]

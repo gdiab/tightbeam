@@ -213,12 +213,24 @@ defmodule Tightbeam.Org do
           state: String.t(),
           mechanical_status: String.t(),
           running_model: running_model() | nil,
+          limit_fallback_off: limit_fallback_off() | nil,
+          fallback_active: fallback_active() | nil,
           created_at: integer(),
           updated_at: integer()
         }
 
   @typedoc "The model a session's harness reports it is running right now; nil when unknown."
   @type running_model :: %{id: String.t(), label: String.t() | nil, harness: String.t()}
+
+  @typedoc "The fallback-off marker: who set it, when, and why."
+  @type limit_fallback_off :: %{by: String.t(), at: integer(), reason: String.t() | nil}
+
+  @typedoc "Fallback-active state, including the original harness/model tuple and trigger."
+  @type fallback_active :: %{
+          since: integer(),
+          from: %{harness: String.t(), model: Model.t()},
+          trigger: String.t()
+        }
 
   @typedoc "One link in a session's append-only harness-session pointer chain."
   @type pointer :: %{
@@ -510,6 +522,28 @@ defmodule Tightbeam.Org do
     %{changed: changed, projection: Tightbeam.StateResources.query_config(txn, key)}
   end
 
+  @doc """
+  Clear an organization setting to unset by deleting its row. A real deletion
+  advances the setting's config row version, and its projection is the cleared
+  item: the key with a null value. Clearing an unset setting changes nothing
+  and has no projection.
+  """
+  def delete_setting_projected_in_txn(%Txn{} = txn, key) do
+    Txn.q(txn, "DELETE FROM org_settings WHERE key = ?1", [key])
+
+    if Txn.changes(txn) == 1 do
+      updated_at = now()
+      row_version = AdminProjection.allocate_in_txn(txn, "config", key, updated_at)
+
+      %{
+        changed: true,
+        projection: %{key: key, value: nil, updated_at: updated_at, row_version: row_version}
+      }
+    else
+      %{changed: false, projection: nil}
+    end
+  end
+
   @doc false
   @spec apply_notice_batching_lane_policy(
           map(),
@@ -614,6 +648,7 @@ defmodule Tightbeam.Org do
       Map.get(input, :session_key) || custom_session_key(Map.fetch!(input, :owner_user_id))
 
     validate_topology_creation!(txn, session_key, input)
+    :ok = Tightbeam.UserAdmin.ensure_active_in_txn!(txn, Map.fetch!(input, :owner_user_id))
 
     now = now()
     cli_token = session_token()
@@ -625,9 +660,10 @@ defmodule Tightbeam.Org do
         INSERT INTO sessions (sessionKey, displayName, kind, orderIndex, isBuiltIn, adopted,
           ownerUserId, origin, spawnedBy, handle, archetype, overrides, identityName,
           identityRevision, cliToken,
-          harness, provider, model, thinkingLevel, modelContext, host, state, createdAt, updatedAt)
+          harness, provider, model, thinkingLevel, modelContext, host, state, createdAt, updatedAt,
+          limitFallbackOff)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-          ?15, ?16, ?17, ?18, ?19, ?20, ?21, 'active', ?22, ?22)
+          ?15, ?16, ?17, ?18, ?19, ?20, ?21, 'active', ?22, ?22, ?23)
       """,
       [
         session_key,
@@ -651,7 +687,8 @@ defmodule Tightbeam.Org do
         model.effort,
         model.context,
         Map.fetch!(input, :host),
-        now
+        now,
+        encode_limit_fallback_off(Map.get(input, :limit_fallback_off))
       ]
     )
 
@@ -835,6 +872,31 @@ defmodule Tightbeam.Org do
   end
 
   def active_session_key_by_cli_token(_db, _token), do: nil
+
+  @doc """
+  Classify a session bearer by retained token state without resolving a principal.
+
+  The state is `"active"`, `"retired"`, or `nil` for an unknown token.
+  """
+  @spec credential_state_by_cli_token(db(), String.t()) ::
+          {:ok, String.t() | nil} | {:error, term()}
+  def credential_state_by_cli_token(db \\ Tightbeam.DB, token)
+
+  def credential_state_by_cli_token(db, token) when is_binary(token) do
+    case DB.query_for(
+           db,
+           "auth.session_by_cli_token",
+           "SELECT state FROM sessions WHERE cliToken = ?1",
+           [token]
+         ) do
+      {:ok, [[state]]} when state in ["active", "retired"] -> {:ok, state}
+      {:ok, []} -> {:ok, nil}
+      {:ok, _rows} -> {:error, :invalid_credential_rows}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def credential_state_by_cli_token(_db, _token), do: {:ok, nil}
 
   @doc "Fetch a session by key, or nil."
   @spec get(db(), String.t()) :: session() | nil
@@ -1216,6 +1278,27 @@ defmodule Tightbeam.Org do
   @spec set_cleared_through_in_txn(Txn.t(), String.t(), integer()) :: session()
   def set_cleared_through_in_txn(%Txn{} = txn, session_key, seq) do
     update_in_txn(txn, session_key, "clearedThroughSeq = ?2", [seq])
+  end
+
+  @doc """
+  Store or clear (nil) the fallback-off marker. `Tightbeam.LimitFallback` owns
+  when it is written; this is the dumb recorder. Returns the updated session.
+  """
+  @spec set_limit_fallback_off_in_txn(Txn.t(), String.t(), limit_fallback_off() | nil) ::
+          session()
+  def set_limit_fallback_off_in_txn(%Txn{} = txn, session_key, marker) do
+    update_in_txn(txn, session_key, "limitFallbackOff = ?2", [
+      encode_limit_fallback_off(marker)
+    ])
+  end
+
+  @doc """
+  Store or clear (nil) the fallback-active state. `Tightbeam.LimitFallback`
+  owns when it is written. Returns the updated session.
+  """
+  @spec set_fallback_active_in_txn(Txn.t(), String.t(), fallback_active() | nil) :: session()
+  def set_fallback_active_in_txn(%Txn{} = txn, session_key, state) do
+    update_in_txn(txn, session_key, "fallbackActive = ?2", [encode_fallback_active(state)])
   end
 
   @doc """
@@ -2141,7 +2224,8 @@ defmodule Tightbeam.Org do
            model, thinkingLevel, modelContext, host, clearedThroughSeq, state,
            mechanicalStatus, createdAt, updatedAt, #{current_parent_sql("sessions")},
            #{topology_parent_sql("sessions")},
-           runningModelId, runningModelLabel, runningModelHarness
+           runningModelId, runningModelLabel, runningModelHarness,
+           limitFallbackOff, fallbackActive
     FROM sessions
     """
   end
@@ -2179,7 +2263,9 @@ defmodule Tightbeam.Org do
          topology_parent,
          running_model_id,
          running_model_label,
-         running_model_harness
+         running_model_harness,
+         limit_fallback_off,
+         fallback_active
        ]) do
     %{
       session_key: session_key,
@@ -2211,9 +2297,65 @@ defmodule Tightbeam.Org do
       running_model:
         running_model_id &&
           %{id: running_model_id, label: running_model_label, harness: running_model_harness},
+      limit_fallback_off: decode_limit_fallback_off(limit_fallback_off),
+      fallback_active: decode_fallback_active(fallback_active),
       created_at: created_at,
       updated_at: updated_at
     }
+  end
+
+  defp decode_limit_fallback_off(nil), do: nil
+
+  defp decode_limit_fallback_off(json) do
+    %{"by" => by, "at" => at, "reason" => reason} = JSON.decode!(json)
+    %{by: by, at: at, reason: reason}
+  end
+
+  defp encode_limit_fallback_off(nil), do: nil
+
+  defp encode_limit_fallback_off(%{by: by, at: at, reason: reason})
+       when is_binary(by) and is_integer(at) and (is_nil(reason) or is_binary(reason)),
+       do: JSON.encode!(%{"by" => by, "at" => at, "reason" => reason})
+
+  defp decode_fallback_active(nil), do: nil
+
+  defp decode_fallback_active(json) do
+    %{
+      "since" => since,
+      "trigger" => trigger,
+      "from" => %{
+        "harness" => harness,
+        "model" => model,
+        "effort" => effort,
+        "context" => context
+      }
+    } = JSON.decode!(json)
+
+    %{
+      since: since,
+      trigger: trigger,
+      from: %{harness: harness, model: %Model{family: model, effort: effort, context: context}}
+    }
+  end
+
+  defp encode_fallback_active(nil), do: nil
+
+  defp encode_fallback_active(%{
+         since: since,
+         trigger: trigger,
+         from: %{harness: harness, model: %Model{} = model}
+       })
+       when is_integer(since) and is_binary(trigger) and is_binary(harness) do
+    JSON.encode!(%{
+      "since" => since,
+      "trigger" => trigger,
+      "from" => %{
+        "harness" => harness,
+        "model" => model.family,
+        "effort" => model.effort,
+        "context" => model.context
+      }
+    })
   end
 
   defp transaction!(db, fun) do

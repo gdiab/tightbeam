@@ -40,7 +40,6 @@ if config_env() != :test do
     _ -> raise ArgumentError, "TIGHTBEAM_SUBTREE_RULES must be true or false"
   end
 
-
   case System.get_env("TIGHTBEAM_PEOPLE_MESSAGING") do
     nil -> :ok
     "true" -> config :tightbeam, :people_messaging_enabled, true

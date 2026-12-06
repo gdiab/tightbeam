@@ -274,7 +274,7 @@ defmodule Tightbeam.StateResources do
     "assignments" =>
       ~w(id subject holderKey holderRole holderFallback openedByUser openedBySession openedAt state outcome closedAt closedByUser closedBySession closedByProcess closingAttestId revocationReason workItemId reviewsAssignmentId parentAssignmentId holderHarness holderProvider files effectKind derivedStatus fyi rowVersion),
     "attests" =>
-      ~w(id assignmentId kind verdictKind note bySession byUser producer producerCommand byHarness byProvider commitRefs fyi ts rowVersion),
+      ~w(id assignmentId kind verdictKind note bySession byUser byProcess producer producerCommand byHarness byProvider commitRefs fyi ts rowVersion),
     "wakes" =>
       ~w(wakeId sessionKey targetRole origin prompt consumer dueAt state createdAt firedAt reresolve reresolveSeed reresolveRung conditionKind conditionScope conditionAfterId firedBy creatorSessionKey rumination workItemId assignmentId canceledAt targetGate class classElection deliveryRule digest summon deliveryStatus rowVersion),
     "turns" =>
@@ -357,11 +357,11 @@ defmodule Tightbeam.StateResources do
     },
     "attests" => %{
       strings:
-        ~w(id assignmentId kind verdictKind note bySession byUser producer producerCommand byHarness byProvider),
+        ~w(id assignmentId kind verdictKind note bySession byUser byProcess producer producerCommand byHarness byProvider),
       integers: ~w(ts rowVersion),
       booleans: [],
       nullable:
-        ~w(verdictKind note bySession byUser producer producerCommand byHarness byProvider commitRefs)
+        ~w(verdictKind note bySession byUser byProcess producer producerCommand byHarness byProvider commitRefs)
     },
     "wakes" => %{
       strings:
@@ -1491,7 +1491,7 @@ defmodule Tightbeam.StateResources do
         db,
         """
         SELECT id, assignmentId, kind, verdictKind, note, bySession, byUser,
-               producer, producerCommand, byHarness, byProvider, commitRefs, ts
+               producer, producerCommand, byHarness, byProvider, commitRefs, ts, byProcess
         FROM attests WHERE id = ?1
         """,
         [id]
@@ -1512,7 +1512,8 @@ defmodule Tightbeam.StateResources do
           by_harness,
           by_provider,
           commit_refs,
-          ts
+          ts,
+          by_process
         ]
       ] ->
         %{
@@ -1531,6 +1532,7 @@ defmodule Tightbeam.StateResources do
           fyi: Map.get(Tightbeam.RecordFyis.list_many(db, "attest", [id]), id, []),
           ts: ts
         }
+        |> then(&if(by_process, do: Map.put(&1, :by_process, by_process), else: &1))
 
       [] ->
         nil
@@ -2551,7 +2553,9 @@ defmodule Tightbeam.StateResources do
   end
 
   def device(row) do
-    row = row |> public() |> Map.delete("isAdmin")
+    # isAdmin and userRemoved are internal: authentication and pairing read
+    # them, but they are not part of the public device item.
+    row = row |> public() |> Map.delete("isAdmin") |> Map.delete("userRemoved")
     device_id = row["deviceId"] || row["id"]
     row |> Map.put("deviceId", device_id) |> Map.delete("id")
   end
@@ -2782,6 +2786,14 @@ defmodule Tightbeam.StateResources do
         "returnedAt"
       )
     )
+  end
+
+  # Only a process-authored attest carries byProcess (contract v3.1 R9(ii));
+  # every session or user attest keeps its exact field list.
+  defp conditional_fields!("attests", fields, item) do
+    if Map.has_key?(item, "byProcess"),
+      do: fields,
+      else: List.delete(fields, "byProcess")
   end
 
   defp conditional_fields!("turns", fields, item) do
@@ -3931,10 +3943,7 @@ defmodule Tightbeam.StateResources do
     keys = Map.keys(row)
 
     if keys != [] and Enum.all?(keys, &is_binary/1) do
-      expected = Map.fetch!(@item_field_order, resource)
-
-      expected =
-        if resource == "wakes", do: conditional_fields!(resource, expected, row), else: expected
+      expected = conditional_fields!(resource, Map.fetch!(@item_field_order, resource), row)
 
       unless Enum.sort(keys) == Enum.sort(expected) do
         raise ArgumentError, "#{resource} public item has an extra or missing field"

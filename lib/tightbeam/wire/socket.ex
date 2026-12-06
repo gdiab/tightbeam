@@ -54,6 +54,7 @@ defmodule Tightbeam.Wire.Socket do
   @behaviour WebSock
 
   alias Tightbeam.{ConnRegistry, DB, Devices, Dispatch, ErrorDiagnostic, Org, Projection}
+  alias Tightbeam.UserAdmin
   alias Tightbeam.UserCommands
   alias Tightbeam.Wire.{OperatorSession, Payloads}
 
@@ -99,6 +100,7 @@ defmodule Tightbeam.Wire.Socket do
   def handle_in({data, opcode: :text}, state) do
     cond do
       device_revoked?(state) -> stop_device_revoked(state)
+      user_removed?(state) -> stop_user_removed(state)
       true -> handle_text(data, state)
     end
   end
@@ -143,6 +145,19 @@ defmodule Tightbeam.Wire.Socket do
       Payloads.wire_error("token_revoked", "this device's credential was revoked or denied"),
       state
     )
+  end
+
+  # Removal keeps the user's devices and tokens as history, so a connection
+  # authenticated before removal is fenced before every inbound frame and on
+  # every keepalive tick.
+  defp user_removed?(%{user_id: user_id} = state) when is_binary(user_id),
+    do: UserAdmin.removed?(db(state), user_id)
+
+  defp user_removed?(_state), do: false
+
+  defp stop_user_removed(state) do
+    message = UserAdmin.removed_refusal(state.user_id).message
+    stop_with(Payloads.wire_error("user_removed", message), state)
   end
 
   @impl true
@@ -206,6 +221,9 @@ defmodule Tightbeam.Wire.Socket do
 
           device_revoked?(state) ->
             stop_device_revoked(state)
+
+          user_removed?(state) ->
+            stop_user_removed(state)
 
           true ->
             state = schedule_ping(state)
@@ -379,6 +397,7 @@ defmodule Tightbeam.Wire.Socket do
 
         reason =
           case known do
+            %{user_removed: true} -> "user_removed"
             %{status: "pending"} -> "device_not_approved"
             %{status: "allowlisted"} -> "token_revoked"
             _ -> "auth_failed"
@@ -415,6 +434,9 @@ defmodule Tightbeam.Wire.Socket do
 
             auth_replay(msg, device, conn_ref, subscriptions, %{state | registry_monitor: monitor})
 
+          :user_removed ->
+            stop_with(Payloads.auth_result_failure("user_removed"), state)
+
           {:error, code, message} ->
             stop_with(Payloads.wire_error(code, message), state)
         end
@@ -430,6 +452,9 @@ defmodule Tightbeam.Wire.Socket do
         case seed_main_stream_for_chat(subscriptions, device.user_id, state) do
           :ok ->
             auth_replay(msg, device, state.conn_ref, subscriptions, state)
+
+          :user_removed ->
+            stop_with(Payloads.auth_result_failure("user_removed"), state)
 
           {:error, code, message} ->
             stop_with(Payloads.wire_error(code, message), state)
@@ -700,6 +725,10 @@ defmodule Tightbeam.Wire.Socket do
     Payloads.wire_error(error[:code] || "server_error", error[:message], id, diagnostic)
   end
 
+  # Returns :ok, or :user_removed when the user was removed before the seed
+  # transaction ran. The removal check and the ownership insert share one
+  # transaction, so a removal that commits after the device lookup cannot leave a
+  # session owned by a removed user (admin-user-list-and-removal r3 R5).
   defp seed_main_stream(user_id, state) do
     key = Org.personal_session_key(user_id)
 
@@ -711,11 +740,14 @@ defmodule Tightbeam.Wire.Socket do
       provider = if is_function(provider, 0), do: provider.(), else: provider
 
       case DB.transaction(db(state), fn txn ->
-             case DB.Txn.q(txn, "SELECT 1 FROM sessions WHERE sessionKey = ?1", [key]) do
-               [[1]] ->
+             cond do
+               UserAdmin.removed_in_txn?(txn, user_id) ->
+                 :user_removed
+
+               DB.Txn.q(txn, "SELECT 1 FROM sessions WHERE sessionKey = ?1", [key]) == [[1]] ->
                  :ok
 
-               [] ->
+               true ->
                  archetype =
                    case DB.Txn.q(
                           txn,
@@ -741,6 +773,9 @@ defmodule Tightbeam.Wire.Socket do
                  })
              end
            end) do
+        {:ok, :user_removed} ->
+          :user_removed
+
         {:ok, _session} ->
           :ok
 

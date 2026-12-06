@@ -1,13 +1,22 @@
 defmodule Tightbeam.AttestEvidence do
   @moduledoc false
 
-  alias Tightbeam.{FileEffectEvidence, Mementos, OperationalEvidence, RecordFyis, Rules}
+  alias Tightbeam.{
+    FileEffectEvidence,
+    Mementos,
+    OperationalEvidence,
+    OperationalReceipts,
+    RecordFyis,
+    Rules
+  }
+
   alias Tightbeam.DB.Txn
 
   # This is called with the dispatch snapshot pinned in the transaction owner.
   # Selection uses stored assignment scope; submitted evidence never selects a route.
   def prepare_in_txn!(%Txn{} = txn, original) do
     call = Mementos.prepare_call!(original)
+    call = prepare_receipts!(txn, call)
 
     if call.params[:kind] == "verdict" do
       case {call.params[:verdict_kind], producing_assignment(txn, call.params[:assignment_id])} do
@@ -22,6 +31,46 @@ defmodule Tightbeam.AttestEvidence do
       end
     else
       call
+    end
+  end
+
+  # Receipts are producer evidence for operational assignments only. The
+  # assignment's recorded effect kind selects the route; submitted evidence
+  # cannot turn a code or review card into operational work.
+  defp prepare_receipts!(txn, call) do
+    if is_nil(call.params[:receipts]) do
+      call
+    else
+      case Txn.q(
+             txn,
+             """
+             SELECT a.reviewsAssignmentId, a.holderKey, a.workItemId, a.state,
+                    COALESCE(e.effectKind, 'code')
+             FROM assignments a
+             LEFT JOIN assignment_effects e ON e.assignmentId = a.id
+             WHERE a.id = ?1
+             """,
+             [call.params[:assignment_id]]
+           ) do
+        [[nil, holder, work_item_id, "open", effect_kind]] ->
+          receipts =
+            OperationalReceipts.prepare!(txn, call, %{
+              holder_key: holder,
+              work_item_id: work_item_id,
+              effect_kind: effect_kind
+            })
+
+          Map.put(call, :validated_receipts, receipts)
+
+        [[review_of, _holder, _item, "open", _effect_kind]] when is_binary(review_of) ->
+          OperationalReceipts.prepare!(txn, call, nil)
+
+        # Unknown and closed assignments retain their existing admission
+        # refusals. Still reject receipts on the wrong attest shape here.
+        _ ->
+          OperationalReceipts.verified_verdict!(call)
+          call
+      end
     end
   end
 
@@ -142,6 +191,33 @@ defmodule Tightbeam.AttestEvidence do
       end
 
     cond do
+      # Receipts verify the operation. Declared files do not select or block
+      # this route, but an accompanying replacement file manifest is still
+      # validated when one was submitted.
+      Map.has_key?(call, :validated_receipts) ->
+        if assignment.files_present and phase == "replacement" and file_manifest_supplied? do
+          case file_policy do
+            {:ok, policy} ->
+              result =
+                FileEffectEvidence.validate!(
+                  txn,
+                  call,
+                  policy.evidence_memento,
+                  Rules.effective_snapshot().revision
+                )
+
+              call
+              |> Map.put(:validated_file_effect, result)
+              |> Map.put(:file_effect_manifest, %{valid: true})
+              |> Map.put(:memento_comparison_value, result.comparison_value)
+
+            :none ->
+              call
+          end
+        else
+          call
+        end
+
       phase == "legacy" and assignment.effect_kind == "code" and not file_manifest_supplied? ->
         call
 

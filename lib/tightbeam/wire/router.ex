@@ -69,6 +69,7 @@ defmodule Tightbeam.Wire.Router do
     ErrorDiagnostic,
     Org,
     Roles,
+    UserAdmin,
     WorkItems,
     WorkState
   }
@@ -80,7 +81,7 @@ defmodule Tightbeam.Wire.Router do
 
   @read_marker_verbs ~w(read-marker-set read-marker-clear)
   @people_verbs ~w(people-send people-update people-reply people-withdraw people-status people-collect people-report people-event people-lookup people-wait)
-@agent_verbs ~w(ask answer return wake condition facts-read artifact-record artifact-get artifacts memento-set mementos harklight-send harklight-read harklight-ack harklight-reply harklight-result harklight-progress harklight-revise harklight-retract harklight-settle harklight-listener-restore harklight-retry harklight-briefings-catchup harklight-follow spawn session-reparent session-po-set retire retire-withdraw critical inspect cancel settle-turn tune approve-device deny-device revoke-device promote-user add-user recovery-enroll config register-host host-env-set host-env-list host-env-unset host-toolchain-set host-memory host-memory-set update-clients identity-edit identity-status identity-relearn identity-repoint learn unlearn kungfu-list kungfu-setup sentinel-enable sentinel-disable sentinel-list sentinel-events sentinel-post sentinel-subscribe sentinel-subscriptions sentinel-unsubscribe identity-apply kungfu-scaffold onboard role-create role-bind role-rm role-list assign dispatch assignment-get attest attests check-attest revoke-assignment reopen-assignment repair-assignment assignments work-item-create work-item-handoff work-item-get breathing work-item-trace work-item-list work-item-update work-item-icebox work-item-reopen work-item-close work-item-fail rule waive revoke-waiver withdraw operator-ask operator-rule operator-withdraw decision-requests decision-request transcript attend execution-map execution-map-select toplines topline topline-create topline-update topline-close topline-reopen topline-link-work topline-unlink-work topline-concern-create topline-concern-link-work topline-concern-unlink-work topline-work-leave-unlinked topline-placement-list harness-processes harness-process-settle)
+  @agent_verbs ~w(ask answer return wake condition facts-read artifact-record artifact-get artifacts memento-set mementos harklight-send harklight-read harklight-ack harklight-reply harklight-result harklight-progress harklight-revise harklight-retract harklight-settle harklight-listener-restore harklight-retry harklight-briefings-catchup harklight-follow spawn session-reparent session-po-set retire retire-withdraw critical inspect cancel settle-turn tune approve-device deny-device revoke-device promote-user add-user recovery-enroll config register-host host-env-set host-env-list host-env-unset host-toolchain-set host-memory host-memory-set update-clients identity-edit identity-status identity-relearn identity-repoint learn unlearn kungfu-list kungfu-setup sentinel-enable sentinel-disable sentinel-list sentinel-events sentinel-post sentinel-subscribe sentinel-subscriptions sentinel-unsubscribe identity-apply kungfu-scaffold onboard role-create role-bind role-rm role-list assign dispatch assignment-get attest attests check-attest revoke-assignment reopen-assignment repair-assignment assignments work-item-create work-item-handoff work-item-get breathing work-item-trace work-item-list work-item-update work-item-icebox work-item-reopen work-item-close work-item-fail rule waive revoke-waiver withdraw operator-ask operator-rule operator-withdraw decision-requests decision-request transcript attend execution-map execution-map-select toplines topline topline-create topline-update topline-close topline-reopen topline-link-work topline-unlink-work topline-concern-create topline-concern-link-work topline-concern-unlink-work topline-work-leave-unlinked topline-placement-list harness-processes harness-process-settle)
   @agent_verbs @agent_verbs ++ @people_verbs
   @agent_verbs @agent_verbs ++
                  [
@@ -104,7 +105,9 @@ defmodule Tightbeam.Wire.Router do
                    "harness-health-retry",
                    "subtree-guidance-set",
                    "subtree-guidance-withdraw",
-                   "subtree-guidance-show"
+                   "subtree-guidance-show",
+                   "users",
+                   "remove-user"
                  ]
 
   @max_upload_bytes 32 * 1024 * 1024
@@ -340,6 +343,10 @@ defmodule Tightbeam.Wire.Router do
     end
   end
 
+  get "/agent/credential-health" do
+    Tightbeam.CredentialHealth.handle(conn, deps(conn))
+  end
+
   post "/agent/session-diagnose" do
     Tightbeam.SessionDiagnose.handle(conn, deps(conn))
   end
@@ -365,6 +372,7 @@ defmodule Tightbeam.Wire.Router do
             with {:ok, verb} <- required_string(body["verb"]),
                  :ok <- allowed_agent_verb(verb, auth),
                  {:ok, origin, principal} <- agent_identity(body, auth, conn),
+                 :ok <- removed_user_params(verb, body, conn),
                  {:ok, session_key, target_meta} <- typed_target(verb, body, conn),
                  :ok <- visible_cancel_target(verb, session_key, principal, conn) do
               call = %{
@@ -1056,7 +1064,7 @@ defmodule Tightbeam.Wire.Router do
          {:ok, upload, conn} <- read_upload(conn) do
       data = File.read!(upload.path)
 
-      row =
+      try do
         Assets.put(
           db(conn),
           deps(conn).base_dir,
@@ -1065,8 +1073,13 @@ defmodule Tightbeam.Wire.Router do
           upload.filename,
           data
         )
-
-      json(conn, 200, %{asset_id: row.asset_id, mime_type: row.mime_type, size: row.size})
+      rescue
+        removed in UserAdmin.RemovedUserError ->
+          error(conn, 403, "user_removed", Exception.message(removed))
+      else
+        row ->
+          json(conn, 200, %{asset_id: row.asset_id, mime_type: row.mime_type, size: row.size})
+      end
     else
       {:error, status, code, message} -> error(conn, status, code, message)
     end
@@ -1359,7 +1372,8 @@ defmodule Tightbeam.Wire.Router do
   end
 
   defp observer_user_principal(user_id, conn) do
-    with {:ok, principal} <- resolve_cli_as_user(:org, user_id) do
+    with :ok <- removed_selector(conn, user_id),
+         {:ok, principal} <- resolve_cli_as_user(:org, user_id) do
       {:ok, state_principal_view(principal, conn)}
     end
   end
@@ -1958,17 +1972,8 @@ defmodule Tightbeam.Wire.Router do
         {:ok, principal, Map.delete(query, "asUser")}
 
       [user_id] when user_id != "" ->
-        case Tightbeam.Wire.OperatorSession.resolve(db(conn), %{
-               "asUser" => user_id,
-               "sessionKey" => session_key
-             }) do
-          {:ok, user, _session} ->
-            Tightbeam.RequestContext.resolve_principal("user", user.user_id)
-            principal = %{kind: "user", id: user.user_id, is_admin: user.is_admin}
-            {:ok, principal, Map.delete(query, "asUser")}
-
-          {:error, _} ->
-            {:error, 404, "not_found", nil}
+        with :ok <- removed_selector(conn, user_id) do
+          session_collection_user_principal(conn, user_id, session_key, query)
         end
 
       _ ->
@@ -2040,6 +2045,21 @@ defmodule Tightbeam.Wire.Router do
   defp session_collection_principal(auth, query, conn, _session_key, _resource) do
     with {:ok, principal} <- selected_session_principal(auth, query, conn),
          do: {:ok, principal, query}
+  end
+
+  defp session_collection_user_principal(conn, user_id, session_key, query) do
+    case Tightbeam.Wire.OperatorSession.resolve(db(conn), %{
+           "asUser" => user_id,
+           "sessionKey" => session_key
+         }) do
+      {:ok, user, _session} ->
+        Tightbeam.RequestContext.resolve_principal("user", user.user_id)
+        principal = %{kind: "user", id: user.user_id, is_admin: user.is_admin}
+        {:ok, principal, Map.delete(query, "asUser")}
+
+      {:error, _} ->
+        {:error, 404, "not_found", nil}
+    end
   end
 
   defp session_collection_request(query, session_key) do
@@ -2423,7 +2443,8 @@ defmodule Tightbeam.Wire.Router do
         {:ok, org_read_principal(conn)}
 
       [user_id] when user_id != "" ->
-        with {:ok, principal} <- resolve_cli_as_user(:org, user_id) do
+        with :ok <- removed_selector(conn, user_id),
+             {:ok, principal} <- resolve_cli_as_user(:org, user_id) do
           {:ok, state_principal_view(principal, conn)}
         end
 
@@ -2488,7 +2509,7 @@ defmodule Tightbeam.Wire.Router do
     {:ok, rows} =
       Tightbeam.DB.query(
         db(conn),
-        "SELECT userId FROM users WHERE isAdmin = 1 ORDER BY createdAt, userId LIMIT 1",
+        "SELECT userId FROM users WHERE isAdmin = 1 AND removedAt IS NULL ORDER BY createdAt, userId LIMIT 1",
         []
       )
 
@@ -2520,6 +2541,38 @@ defmodule Tightbeam.Wire.Router do
     do: {:ok, {:session, key}}
 
   defp resolve_cli_as_user(_auth, _empty), do: {:error, 400, "invalid_message", nil}
+
+  # A removed user cannot be selected by an organization credential's asUser,
+  # on agent verbs or state reads (admin-user-list-and-removal r3 R5).
+  defp removed_selector(conn, user_id) do
+    if UserAdmin.removed?(db(conn), user_id), do: removed_user_error(user_id), else: :ok
+  end
+
+  defp removed_user_error(user_id),
+    do: {:error, 403, "user_removed", UserAdmin.removed_refusal(user_id).message}
+
+  # A write naming a removed user as owner or target is refused (R5). Reads that
+  # filter by the id stay allowed, and remove-user reports user_already_removed.
+  defp removed_user_params(verb, body, conn) do
+    params = if is_map(body["params"]), do: body["params"], else: %{}
+
+    named =
+      for {key, value} <- params,
+          is_binary(key) and is_binary(value),
+          Macro.underscore(key) in ["user_id", "owner_user_id"],
+          do: value
+
+    if read_verb?(verb) or verb == "remove-user" do
+      :ok
+    else
+      case Enum.find(named, &UserAdmin.removed?(db(conn), &1)) do
+        nil -> :ok
+        user_id -> removed_user_error(user_id)
+      end
+    end
+  end
+
+  defp read_verb?(verb), do: Dispatch.read_verb?(verb)
 
   defp decode_state_query(conn), do: decode_state_query_string(conn.query_string)
 
@@ -3330,7 +3383,7 @@ defmodule Tightbeam.Wire.Router do
   end
 
   defp d1_principal(:org, %{"asUser" => [user_id]}, conn) when user_id != "" do
-    {:ok, d1_user_principal(user_id, conn)}
+    with :ok <- removed_selector(conn, user_id), do: {:ok, d1_user_principal(user_id, conn)}
   end
 
   defp d1_principal(:org, %{"asUser" => [_]}, _conn), do: {:error, 400, "invalid_message", nil}
@@ -3944,7 +3997,10 @@ defmodule Tightbeam.Wire.Router do
   defp allowed_agent_verb(verb, _auth), do: allowed_agent_verb(verb)
 
   defp dispatch_rest_post(conn, auth, body) do
+    # 0.1.16's post verb also selects a user by asUser; a removed user cannot be
+    # selected there either (parity port of PR622, admin-user-list-and-removal r3).
     with {:ok, user_id} <- rest_post_user(auth, body),
+         :ok <- removed_selector(conn, user_id),
          {:ok, session_key} <- rest_post_target(body, user_id, conn),
          {:ok, params} <- rest_post_params(body["params"]) do
       case AttachmentDelivery.validate_post(
@@ -4239,7 +4295,7 @@ defmodule Tightbeam.Wire.Router do
         end
 
       is_binary(body["asUser"]) and body["asUser"] != "" ->
-        {:ok, "user:#{body["asUser"]}"}
+        with :ok <- removed_selector(conn, body["asUser"]), do: {:ok, "user:#{body["asUser"]}"}
 
       is_binary(body["asProcess"]) and body["asProcess"] != "" ->
         # Third origin class (closed set: user | agent | process): automation
@@ -4362,11 +4418,17 @@ defmodule Tightbeam.Wire.Router do
         end
 
       given == ["userId"] ->
-        if Devices.user(db(conn), body["userId"]),
-          do:
-            {:ok, Org.personal_session_key(body["userId"]),
-             %{role: nil, fallback: false, user_id: body["userId"]}},
-          else: {:error, 404, "not_found", "unknown userId: #{body["userId"]}"}
+        case Devices.user(db(conn), body["userId"]) do
+          nil ->
+            {:error, 404, "not_found", "unknown userId: #{body["userId"]}"}
+
+          user ->
+            if not is_nil(user.removed_at) and not read_verb?(verb),
+              do: removed_user_error(body["userId"]),
+              else:
+                {:ok, Org.personal_session_key(body["userId"]),
+                 %{role: nil, fallback: false, user_id: body["userId"]}}
+        end
 
       given == ["role"] ->
         case Roles.resolve(db(conn), body["role"]) do
@@ -4741,6 +4803,7 @@ defmodule Tightbeam.Wire.Router do
               "not_authorized",
               "process_denied",
               "principal_required",
+              "user_removed",
               "user_authentication_required",
               "self_ruling_forbidden",
               "delegation_rationale_required"
@@ -4916,6 +4979,7 @@ defmodule Tightbeam.Wire.Router do
     "recovery-enroll" => [],
     "assignment-get" => ~w(assignment_id fact_id)a,
     "add-user" => ~w(is_admin user_id)a,
+    "remove-user" => ~w(user_id)a,
     "answer" => ~w(answer idempotency_key reason request request_id)a,
     "artifact-content-fetch" => ~w(artifact_id)a,
     "artifact-content-promote" => ~w(artifact_id)a,
@@ -4936,7 +5000,7 @@ defmodule Tightbeam.Wire.Router do
     "assignments" => ~w(role session_key state)a,
     "attend" => ~w(high)a,
     "attest" =>
-      ~w(artifact_id assignment_id commit_refs content_sha256 kind mementos note release_fact_kind release_fact_principal_ref release_fact_scope verdict_kind wait_id)a,
+      ~w(artifact_id assignment_id commit_refs content_sha256 kind mementos note receipts release_fact_kind release_fact_principal_ref release_fact_scope verdict_kind wait_id)a,
     "attests" => ~w(assignment_id)a,
     "check-attest" => ~w(attest_id)a,
     "breathing" => ~w(target_id target_kind)a,
@@ -5019,7 +5083,7 @@ defmodule Tightbeam.Wire.Router do
     "assignment-opener-accept" => ~w(assignment_id to_session_key)a,
     "settle-turn" => ~w(idempotency_key outcome reason session_key turn_seq)a,
     "spawn" =>
-      ~w(archetype context display_name effort handle harness host idempotency_key model overrides work_item_id owner_user_id)a,
+      ~w(archetype context display_name effort handle harness host idempotency_key limit_fallback limit_fallback_reason model overrides work_item_id owner_user_id)a,
     "subtree-guidance-set" => ~w(name archetypes text)a,
     "subtree-guidance-show" => ~w(session_key)a,
     "subtree-guidance-withdraw" => ~w(name)a,
@@ -5027,7 +5091,7 @@ defmodule Tightbeam.Wire.Router do
     "toplines" => ~w(origin owner quiet_over session spec spec_sha state)a,
     "transcript" => ~w(after before limit name session_key roles no_notices since)a,
     "tune" =>
-      ~w(adopted context display_name effort fast_mode harness host idempotency_key mode model reasoning_level session_key setting skill guidance thinking_level verbosity)a,
+      ~w(adopted context display_name effort fast_mode harness host idempotency_key limit_fallback limit_fallback_reason mode model reasoning_level session_key setting skill guidance thinking_level verbosity)a,
     "unlearn" => ~w(idempotency_key name)a,
     "wake" =>
       ~w(prompt after_ms after_turn assignment_id at cancel_wake_id class cron condition_kind condition_scope idempotency_key predicate prod_id replace_queued reresolve reresolve_rung reresolve_seed nudge wait_reason)a,

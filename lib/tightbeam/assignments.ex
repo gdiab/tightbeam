@@ -13,6 +13,7 @@ defmodule Tightbeam.Assignments do
     Escalation,
     EventLog,
     Mementos,
+    OperationalReceipts,
     Org,
     Projection,
     RailRemedy,
@@ -1272,6 +1273,61 @@ defmodule Tightbeam.Assignments do
     end
   end
 
+  @doc "Return the independent clean review shown beside operational verification."
+  def review_conclusion(db, assignment_id, assignment_holder_key) do
+    {:ok, rows} =
+      DB.query(
+        db,
+        """
+        WITH winning_verdict AS (
+          SELECT
+            v.id AS attestId,
+            r.id AS reviewAssignmentId,
+            r.holderKey AS reviewHolderKey,
+            CASE WHEN r.reviewsAssignmentId = producer.id THEN 1 ELSE 0 END AS linked,
+            v.verdictKind AS verdictKind
+          FROM attests AS v
+          JOIN assignments AS r ON r.id = v.assignmentId
+          JOIN assignments AS producer ON producer.id = ?1
+          LEFT JOIN assignment_effects AS review_effect ON review_effect.assignmentId = r.id
+          WHERE (
+              r.reviewsAssignmentId = producer.id
+              OR (
+                producer.workItemId IS NOT NULL
+                AND r.id != producer.id
+                AND r.reviewsAssignmentId IS NULL
+                AND r.workItemId = producer.workItemId
+                AND COALESCE(review_effect.effectKind, 'code') = 'review'
+              )
+            )
+            AND v.kind = 'verdict'
+            AND v.bySession = r.holderKey
+            AND v.verdictKind IN ('reviewed-clean', 'changes-requested')
+          ORDER BY CASE WHEN r.reviewsAssignmentId = producer.id THEN 0 ELSE 1 END,
+            v.ts DESC, v.rowid DESC
+          LIMIT 1
+        )
+        SELECT attestId, reviewAssignmentId, reviewHolderKey, linked, verdictKind
+        FROM winning_verdict
+        WHERE reviewHolderKey != ?2 AND verdictKind = 'reviewed-clean'
+        """,
+        [assignment_id, assignment_holder_key]
+      )
+
+    case rows do
+      [[attest_id, review_id, review_holder, linked, "reviewed-clean"]] ->
+        %{
+          attestId: attest_id,
+          assignmentId: review_id,
+          holderKey: review_holder,
+          linked: linked == 1
+        }
+
+      _ ->
+        nil
+    end
+  end
+
   @doc "Return the current producer verification for a submitted result."
   @spec qualifying_verification_verdict_kinds(DB.server(), String.t(), String.t(), list() | nil) ::
           [String.t()]
@@ -1353,7 +1409,7 @@ defmodule Tightbeam.Assignments do
     select_from = """
     SELECT att.id, att.assignmentId, att.kind, att.verdictKind, att.note,
            att.bySession, att.byUser, att.producer, att.producerCommand,
-           att.byHarness, att.byProvider, att.commitRefs, att.ts
+           att.byHarness, att.byProvider, att.commitRefs, att.ts, att.byProcess
     FROM attests AS att
     JOIN assignments AS parent ON parent.id = att.assignmentId
     LEFT JOIN work_items AS wi ON wi.id = parent.workItemId
@@ -1394,7 +1450,7 @@ defmodule Tightbeam.Assignments do
     select_from = """
     SELECT att.id, att.assignmentId, att.kind, att.verdictKind, att.note,
            att.bySession, att.byUser, att.producer, att.producerCommand,
-           att.byHarness, att.byProvider, att.commitRefs, att.ts
+           att.byHarness, att.byProvider, att.commitRefs, att.ts, att.byProcess
     FROM attests AS att
     JOIN assignments AS parent ON parent.id = att.assignmentId
     LEFT JOIN work_items AS wi ON wi.id = parent.workItemId
@@ -1426,21 +1482,31 @@ defmodule Tightbeam.Assignments do
     {:ok, rows} =
       DB.query(
         db,
-        "SELECT id, assignmentId, kind, verdictKind, note, bySession, byUser, producer, producerCommand, byHarness, byProvider, commitRefs, artifactId, contentSha256, waitId, ts FROM attests WHERE assignmentId = ?1 ORDER BY ts ASC, id ASC",
+        "SELECT id, assignmentId, kind, verdictKind, note, bySession, byUser, producer, producerCommand, byHarness, byProvider, commitRefs, artifactId, contentSha256, waitId, ts, byProcess FROM attests WHERE assignmentId = ?1 ORDER BY ts ASC, id ASC",
         [assignment_id]
       )
 
+    # A process-authored attest names its author; every other row is unchanged.
     attests =
-      Enum.map(rows, fn row -> attest(row) |> then(&Mementos.attach(db, "attest", &1)) end)
+      Enum.map(rows, fn row ->
+        {fields, [by_process]} = Enum.split(row, 16)
+
+        fields
+        |> attest()
+        |> then(&if(by_process, do: Map.put(&1, :byProcess, by_process), else: &1))
+        |> then(&Mementos.attach(db, "attest", &1))
+      end)
 
     fyis = RecordFyis.list_many(db, "attest", Enum.map(attests, & &1.id))
 
-    Enum.map(attests, fn attest ->
+    attests
+    |> Enum.map(fn attest ->
       case Map.get(fyis, attest.id) do
         nil -> attest
         fyi -> Map.put(attest, :fyi, fyi)
       end
     end)
+    |> then(&OperationalReceipts.attach(db, &1))
   end
 
   defp attest_collection_where(assignment_id, filters) do
@@ -1486,8 +1552,11 @@ defmodule Tightbeam.Assignments do
          by_harness,
          by_provider,
          commit_refs,
-         ts
+         ts,
+         by_process
        ]) do
+    # A process-authored attest names its author (contract v3.1 R9(ii)); every
+    # other row is unchanged.
     %{
       id: id,
       assignment_id: assignment_id,
@@ -1503,6 +1572,7 @@ defmodule Tightbeam.Assignments do
       commit_refs: if(is_binary(commit_refs), do: JSON.decode!(commit_refs), else: nil),
       ts: ts
     }
+    |> then(&if(by_process, do: Map.put(&1, :by_process, by_process), else: &1))
   end
 
   @spec list_reopenings(DB.server(), String.t()) :: [map()]
@@ -2112,7 +2182,10 @@ defmodule Tightbeam.Assignments do
         best_effort(fn -> notify(call, :on_assignment_change, assignment_id, from) end)
       end
 
-      result
+      case result do
+        %{assignment: assignment} -> with_operational_verification(result, db, call, assignment)
+        _ -> result
+      end
     end
   rescue
     refusal in TerminalNotificationRefused ->
@@ -2123,6 +2196,16 @@ defmodule Tightbeam.Assignments do
 
     error in Mementos.Refusal ->
       memento_refusal(error)
+  end
+
+  defp with_operational_verification(result, db, call, assignment) do
+    with "completion" <- call.params[:kind],
+         false <- Map.get(result, :replayed, false),
+         %{} = verification <- OperationalReceipts.verification(db, assignment.id) do
+      Map.put(result, :operationalVerification, verification)
+    else
+      _ -> result
+    end
   end
 
   defp close_memento_effects(_db, _call, []), do: :ok
@@ -2304,6 +2387,12 @@ defmodule Tightbeam.Assignments do
             if is_map(cannot_proceed),
               do: Map.put(result, :cannotProceed, cannot_proceed),
               else: result
+
+          result =
+            case OperationalReceipts.verification(db, assignment_id) do
+              nil -> result
+              verification -> Map.put(result, :operationalVerification, verification)
+            end
 
           result =
             case Tightbeam.HarnessHealth.Hold.for_assignment(db, assignment_id) do
@@ -2987,17 +3076,32 @@ defmodule Tightbeam.Assignments do
     result
   end
 
-  # A holder verification with neither commit refs nor validated operational
-  # evidence is recorded with an FYI (spec row A5).
+  # Producer verification requires immutable commits, receipt-verified
+  # operational evidence, or the retained artifact route for non-code work.
   defp require_producer_commit_refs_after_evidence(txn, call) do
     if call.params[:kind] == "verdict" and call.params[:verdict_kind] == "verified" and
-         call.params[:commit_refs] in [nil, []] and
+         call.params[:commit_refs] in [nil, []] and call.params[:receipts] in [nil, []] and
+         not Map.has_key?(call, :validated_receipts) and
          is_nil(call[:validated_operational_evidence]) do
-      case Txn.q(txn, "SELECT holderKey,reviewsAssignmentId FROM assignments WHERE id=?1", [
-             call.params[:assignment_id]
-           ]) do
-        [[holder, nil]] when call.principal == {:session, holder} ->
-          {:ok, RecordFyis.note(call, "this verified verdict carries no commit refs")}
+      case Txn.q(
+             txn,
+             """
+             SELECT a.holderKey, a.reviewsAssignmentId, COALESCE(e.effectKind,'code'),
+                    EXISTS(SELECT 1 FROM assignment_files f WHERE f.assignmentId = a.id)
+             FROM assignments a
+             LEFT JOIN assignment_effects e ON e.assignmentId = a.id
+             WHERE a.id=?1
+             """,
+             [call.params[:assignment_id]]
+           ) do
+        [[holder, nil, effect_kind, 0]] when call.principal == {:session, holder} ->
+          if OperationalReceipts.operational?(effect_kind),
+            do: operational_receipts_required(call),
+            else:
+              error("invalid_commit_refs", "producer verification requires immutable commitRefs")
+
+        [[holder, nil, _effect_kind, _files]] when call.principal == {:session, holder} ->
+          error("invalid_commit_refs", "producer verification requires immutable commitRefs")
 
         _ ->
           {:ok, call}
@@ -3005,6 +3109,23 @@ defmodule Tightbeam.Assignments do
     else
       {:ok, call}
     end
+  end
+
+  defp operational_receipts_required(call) do
+    hint =
+      case {call.params[:artifact_id], call.params[:content_sha256]} do
+        {id, digest} when is_binary(id) and is_binary(digest) ->
+          " To verify from that artifact, cite it as a receipt: --receipt #{id}:#{digest}."
+
+        _ ->
+          ""
+      end
+
+    error(
+      "operational_receipts_required",
+      "producer verification of this operational assignment needs evidence: cite recorded " <>
+        "artifacts with --receipt <artifactId>:<sha256>, or commits with --commit-refs." <> hint
+    )
   end
 
   defp validate_revision_binding_in_txn(txn, call) do
@@ -4837,6 +4958,61 @@ defmodule Tightbeam.Assignments do
     best_effort(fn -> Projection.append_substrate_in_txn(txn, session_key, text) end)
   end
 
+  @doc """
+  Write the one process-authored progress attest of an applied limit-fallback
+  switch (contract c R12) on an open assignment. The note must start with
+  `model-fallback applied ` and is at most 2,000 characters; the attests CHECK
+  admits exactly this shape, authored by `process:tightbeam`, and nothing
+  else without a session or user author. Phase 2 calls this inside the swap
+  transaction, once per open assignment the session holds. Returns the attest.
+  """
+  @spec record_model_fallback_attest_in_txn(Txn.t(), String.t(), String.t()) :: map()
+  def record_model_fallback_attest_in_txn(%Txn{} = txn, assignment_id, note)
+      when is_binary(assignment_id) and is_binary(note) do
+    prefix = Tightbeam.LimitFallback.attest_note_prefix()
+    principal = Tightbeam.LimitFallback.process_principal()
+
+    unless String.starts_with?(note, prefix) and String.length(note) <= 2000 do
+      raise ArgumentError,
+            "a model-fallback attest note starts with #{inspect(prefix)} and is at most 2000 characters"
+    end
+
+    id = id("att_")
+    ts = now()
+
+    Txn.q(
+      txn,
+      """
+      INSERT INTO attests (id, assignmentId, kind, note, byProcess, ts)
+      SELECT ?1, ?2, 'progress', ?3, ?4, ?5
+      WHERE EXISTS (SELECT 1 FROM assignments WHERE id = ?2 AND state = 'open')
+      """,
+      [id, assignment_id, note, principal, ts]
+    )
+
+    if Txn.changes(txn) != 1, do: raise(TransitionRace)
+
+    attest([
+      id,
+      assignment_id,
+      "progress",
+      nil,
+      note,
+      nil,
+      nil,
+      nil,
+      nil,
+      nil,
+      nil,
+      nil,
+      nil,
+      nil,
+      nil,
+      ts
+    ])
+    |> Map.put(:byProcess, principal)
+  end
+
   defp insert_attest(txn, call, assignment_id, allow_closed \\ false) do
     {by_user, by_session} = opener(call.principal)
     {by_harness, by_provider} = verdict_author_family(txn, call.params.kind, by_session)
@@ -4866,6 +5042,16 @@ defmodule Tightbeam.Assignments do
         [_ | _] = fyi ->
           :ok = RecordFyis.put_in_txn(txn, "attest", attest.id, fyi)
           Map.put(attest, :fyi, Enum.uniq(fyi))
+
+        _ ->
+          attest
+      end
+
+    attest =
+      case Map.get(call, :validated_receipts) do
+        [_ | _] = receipts ->
+          :ok = OperationalReceipts.write_in_txn(txn, attest.id, receipts)
+          Map.put(attest, :receipts, receipts)
 
         _ ->
           attest
@@ -5277,14 +5463,14 @@ defmodule Tightbeam.Assignments do
             verification && verification.commit_refs
           )
 
-        noun = if length(uncovered_commits) == 1, do: "commit", else: "commits"
-
-        {:ok,
-         RecordFyis.note(
-           call,
-           "the latest independent clean review does not list verified #{noun} " <>
-             Enum.join(uncovered_commits, ", ")
-         )}
+        commit_keyed_review_fallback_in_txn(
+          txn,
+          assignment,
+          review,
+          verification,
+          call,
+          "latest independent clean review is missing verified producer commits: #{Enum.join(uncovered_commits, ", ")}"
+        )
 
       verification_qualifies? and independent_clean_review? ->
         if match?(%{linked?: false}, review) do
@@ -5293,20 +5479,197 @@ defmodule Tightbeam.Assignments do
 
         {:ok, call}
 
+      # Only review selection failed here: review_pending would have made the
+      # review independent and clean above.
+      verification_qualifies? and not review_pending? ->
+        commit_keyed_review_fallback_in_txn(
+          txn,
+          assignment,
+          review,
+          verification,
+          call,
+          "code completion requires a holder verification and the latest independent clean review, unless review is pending"
+        )
+
       true ->
-        call =
-          if verification_qualifies?,
-            do: call,
-            else: RecordFyis.note(call, missing_verification_fact(verification))
-
-        call =
-          if independent_clean_review?,
-            do: call,
-            else: RecordFyis.note(call, missing_review_fact(review))
-
-        {:ok, call}
+        error(
+          "inapplicable_code_evidence",
+          "code completion requires a holder verification and the latest independent clean review, unless review is pending"
+        )
     end
   end
+
+  # Amendment A1r3 (AR-2): when the linked selection above refuses for review
+  # selection or coverage, a code completion still qualifies if an independent
+  # review card on the same work item, linked to any producer or unlinked, has a
+  # latest reviewed-clean covering every verified commit, and no such card's
+  # latest conclusion is a changes-requested naming any of those commits. A clean
+  # review elsewhere never overrides an outstanding blocker.
+  defp commit_keyed_review_fallback_in_txn(
+         txn,
+         assignment,
+         linked_review,
+         verification,
+         call,
+         linked_refusal
+       ) do
+    case commit_keyed_review_evaluation(
+           &Txn.q(txn, &1, &2),
+           assignment.id,
+           assignment.holderKey,
+           verification
+         ) do
+      {:qualifies, covering} ->
+        Logger.info(
+          "completion_commit_keyed_review accepted assignmentId=#{assignment.id} " <>
+            "reviewAttestId=#{covering.attest_id}"
+        )
+
+        :ok
+
+      {:refuses, commits, conclusions, blockers} ->
+        error(
+          "inapplicable_code_evidence",
+          commit_keyed_refusal(linked_refusal, commits, linked_review, conclusions, blockers)
+        )
+
+      :not_applicable ->
+        error("inapplicable_code_evidence", linked_refusal)
+    end
+  end
+
+  @doc """
+  Whether amendment A1r3's commit-keyed fallback qualifies this producer's code
+  completion: the holder's latest verification is `verified` with commits, and
+  the same evaluation the completion transaction applies passes. The
+  completion-requires-review rule consults it only when the linked selection
+  yields no qualifying clean review, so the rule and the transaction agree.
+  """
+  @spec commit_keyed_review_qualifies?(DB.server(), String.t(), String.t()) :: boolean()
+  def commit_keyed_review_qualifies?(db, assignment_id, holder_key) do
+    query = fn sql, params ->
+      {:ok, rows} = DB.query(db, sql, params)
+      rows
+    end
+
+    verification = latest_verification_conclusion(query, assignment_id, holder_key)
+
+    match?(%{kind: "verified"}, verification) and
+      match?(
+        {:qualifies, _covering},
+        commit_keyed_review_evaluation(query, assignment_id, holder_key, verification)
+      )
+  end
+
+  defp commit_keyed_review_evaluation(query, assignment_id, holder_key, verification) do
+    commits = ref_commits(verification && verification.commit_refs)
+
+    if MapSet.size(commits) == 0 do
+      :not_applicable
+    else
+      conclusions = eligible_review_conclusions(query, assignment_id, holder_key)
+
+      covering =
+        Enum.find(conclusions, fn conclusion ->
+          conclusion.kind == "reviewed-clean" and MapSet.subset?(commits, conclusion.commits)
+        end)
+
+      blockers =
+        Enum.filter(conclusions, fn conclusion ->
+          conclusion.kind == "changes-requested" and
+            not MapSet.disjoint?(commits, conclusion.commits)
+        end)
+
+      if covering && blockers == [],
+        do: {:qualifies, covering},
+        else: {:refuses, commits, conclusions, blockers}
+    end
+  end
+
+  # Each eligible card's latest conclusion filed by its own holder: review-effect
+  # cards on the producer's work item (a linked card's effect is always review),
+  # linked to any producer or unlinked, held by someone other than the producer's
+  # holder.
+  defp eligible_review_conclusions(query, assignment_id, holder_key) do
+    """
+    SELECT r.id,v.id,v.verdictKind,v.commitRefs
+    FROM assignments producer
+    JOIN assignments r ON r.workItemId=producer.workItemId AND r.id!=producer.id
+    LEFT JOIN assignment_effects review_effect ON review_effect.assignmentId=r.id
+    JOIN attests v ON v.assignmentId=r.id
+    WHERE producer.id=?1
+      AND producer.workItemId IS NOT NULL
+      AND r.holderKey!=?2
+      AND (r.reviewsAssignmentId IS NOT NULL
+        OR COALESCE(review_effect.effectKind,'code')='review')
+      AND v.kind='verdict'
+      AND v.bySession=r.holderKey
+      AND v.verdictKind IN ('reviewed-clean','changes-requested')
+    ORDER BY r.id,v.ts DESC,v.rowid DESC
+    """
+    |> query.([assignment_id, holder_key])
+    |> Enum.dedup_by(fn [card_id | _] -> card_id end)
+    |> Enum.map(fn [card_id, attest_id, kind, encoded_refs] ->
+      refs = if is_binary(encoded_refs), do: JSON.decode!(encoded_refs), else: nil
+      %{assignment_id: card_id, attest_id: attest_id, kind: kind, commits: ref_commits(refs)}
+    end)
+  end
+
+  defp ref_commits(refs) when is_list(refs) do
+    refs
+    |> Enum.flat_map(fn
+      %{"commit" => commit} when is_binary(commit) -> [String.downcase(commit)]
+      _ -> []
+    end)
+    |> MapSet.new()
+  end
+
+  defp ref_commits(_refs), do: MapSet.new()
+
+  defp commit_keyed_refusal(linked_refusal, commits, linked_review, conclusions, blockers) do
+    covered =
+      conclusions
+      |> Enum.filter(&(&1.kind == "reviewed-clean"))
+      |> Enum.reduce(MapSet.new(), &MapSet.union(&2, &1.commits))
+
+    uncovered = MapSet.difference(commits, covered)
+
+    considered =
+      Enum.map(conclusions, fn conclusion ->
+        "#{conclusion.attest_id} #{conclusion.kind} on #{conclusion.assignment_id}"
+      end)
+
+    linked =
+      case linked_review do
+        %{attest_id: attest_id, kind: kind} -> "#{attest_id} #{kind}"
+        _ -> "none"
+      end
+
+    uncovered_text =
+      if MapSet.size(uncovered) == 0,
+        do: "none, but no single clean review covers all of them",
+        else: commit_list(uncovered)
+
+    blocker_text =
+      case blockers do
+        [] ->
+          "none"
+
+        _ ->
+          Enum.map_join(blockers, ", ", fn blocker ->
+            "#{blocker.attest_id} on #{blocker.assignment_id} naming " <>
+              commit_list(MapSet.intersection(commits, blocker.commits))
+          end)
+      end
+
+    "#{linked_refusal}. Commit-keyed review fallback also refused: verified commits " <>
+      "#{commit_list(commits)}; linked selection #{linked}; eligible review conclusions " <>
+      "#{if considered == [], do: "none", else: Enum.join(considered, ", ")}; " <>
+      "commits no clean review covers: #{uncovered_text}; outstanding changes-requested: " <>
+      blocker_text
+  end
+
+  defp commit_list(commits), do: commits |> Enum.sort() |> Enum.join(", ")
 
   defp applicable_code_completion_in_txn(_txn, _assignment, call), do: {:ok, call}
 
@@ -5344,24 +5707,11 @@ defmodule Tightbeam.Assignments do
     end
   end
 
-  defp missing_verification_fact(%{kind: kind}) when kind != "verified",
-    do: "the holder's latest verification verdict on this code assignment is #{kind}"
-
-  defp missing_verification_fact(_verification),
-    do: "this code assignment has no verified verdict from its holder"
-
-  defp missing_review_fact(nil), do: "this code assignment has no review conclusion"
-
-  defp missing_review_fact(%{kind: kind, holder: holder}),
-    do:
-      "the latest review conclusion on this assignment is #{kind} from #{holder}, " <>
-        "not an independent reviewed-clean"
-
   defp latest_review_conclusion_in_txn(txn, assignment_id) do
     case Txn.q(
            txn,
            """
-           SELECT v.verdictKind,r.holderKey,v.commitRefs,r.reviewsAssignmentId,r.id,r.state
+           SELECT v.verdictKind,r.holderKey,v.commitRefs,r.reviewsAssignmentId,r.id,r.state,v.id
            FROM attests v
            JOIN assignments r ON r.id=v.assignmentId
            JOIN assignments producer ON producer.id=?1
@@ -5385,14 +5735,25 @@ defmodule Tightbeam.Assignments do
            """,
            [assignment_id]
          ) do
-      [[kind, holder, encoded_refs, reviews_assignment_id, review_assignment_id, review_state]] ->
+      [
+        [
+          kind,
+          holder,
+          encoded_refs,
+          reviews_assignment_id,
+          review_assignment_id,
+          review_state,
+          attest_id
+        ]
+      ] ->
         %{
           kind: kind,
           holder: holder,
           commit_refs: if(is_binary(encoded_refs), do: JSON.decode!(encoded_refs), else: nil),
           review_assignment_id: review_assignment_id,
           review_state: review_state,
-          linked?: not is_nil(reviews_assignment_id)
+          linked?: not is_nil(reviews_assignment_id),
+          attest_id: attest_id
         }
 
       [] ->
@@ -5480,9 +5841,11 @@ defmodule Tightbeam.Assignments do
 
   defp uncovered_producer_commits(_review_refs, _producer_refs), do: []
 
-  defp latest_verification_conclusion_in_txn(txn, assignment_id, holder) do
-    case Txn.q(
-           txn,
+  defp latest_verification_conclusion_in_txn(txn, assignment_id, holder),
+    do: latest_verification_conclusion(&Txn.q(txn, &1, &2), assignment_id, holder)
+
+  defp latest_verification_conclusion(query, assignment_id, holder) do
+    case query.(
            """
            SELECT verdictKind,bySession,commitRefs
            FROM attests

@@ -43,6 +43,13 @@ pub enum TuneControl {
     Effort(String),
     Fast(String),
     Host(String),
+    /// The session's limit-fallback marker: `off` restricts the session from
+    /// the automatic usage-limit fallback (recording who, when and an optional
+    /// reason); `on` clears the marker.
+    LimitFallback {
+        state: String,
+        reason: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -325,6 +332,10 @@ pub enum Command {
         handle: Option<String>,
         host: Option<String>,
         work_item_id: Option<String>,
+        /// `Some("off")` creates the session already restricted from the
+        /// automatic usage-limit fallback; `off` is the only spawn value.
+        limit_fallback: Option<String>,
+        limit_fallback_reason: Option<String>,
     },
     List {
         identity: Identity,
@@ -608,6 +619,7 @@ pub enum Command {
         verdict: Option<String>,
         note: Option<String>,
         commit_refs: Option<Vec<serde_json::Value>>,
+        receipts: Vec<String>,
         artifact_id: Option<String>,
         content_sha256: Option<String>,
         wait_id: Option<String>,
@@ -772,6 +784,13 @@ pub enum Command {
         identity: Identity,
         user_id: String,
         admin: bool,
+    },
+    Users {
+        identity: Identity,
+    },
+    RemoveUser {
+        identity: Identity,
+        user_id: String,
     },
     ApproveDevice {
         identity: Identity,
@@ -946,6 +965,9 @@ TARGET (for commands that take one — pass exactly one):
   --user <id>          that human's Main
 
 COMMANDS:
+  credential-health [--expect-instance <id>]
+      Check this standard client's discovered credential, loopback endpoint,
+      gateway instance and required version without application effects.
   wake (--session <key> | --role <name> | --user <id>) --prompt "<text>"
        [--after 30s|5m|2h] [--at <epochMs>] [--cron "<schedule>"] [--assignment <id>] [--replace-queued]
        [--class fyi|status-query|input-needed|blocker|algedonic]
@@ -1152,6 +1174,7 @@ COMMANDS:
   spawn --display "<name>" [--name <role>] [--archetype <a>]
         [--harness {{HARNESSES_PIPE}}] [--model <model>] [--effort <level>]
         [--context <variant>] [--host <host>] [--work-item <workItemId>]
+        [--limit-fallback off [--limit-fallback-reason <text>]]
         [--key <idempotencyKey>]
       Hire a new session (a worker). --display is its human label; --name
       registers a role bound to the new session — do NOT confuse it with --as,
@@ -1166,7 +1189,9 @@ COMMANDS:
       A model is named by FIELDS, never one packed string: --model is the
       model itself, --effort its reasoning level, --context the vendor's
       context-window variant when it offers more than one. All must come from
-      list's model catalog — never invent one.
+      list's model catalog — never invent one. --limit-fallback off creates
+      the session restricted from its archetype's automatic usage-limit
+      fallback model.
 
   list
       Show the sessions you can address (with handles + provenance), the
@@ -1222,7 +1247,8 @@ COMMANDS:
       removal of the listed contents. Changed work holds again.
 
   tune --session <key> (--harness <harness> [--model <model>] |
-       --model <model> | --effort <level> | --fast on|off | --host <host>)
+       --model <model> | --effort <level> | --fast on|off | --host <host> |
+       --limit-fallback off|on [--limit-fallback-reason <text>])
        [--effort <level>] [--context <variant>]
       Change one runtime control on an existing session. Model identity remains
       separate fields. Same-harness model, effort, and Fast changes preserve the
@@ -1232,6 +1258,9 @@ COMMANDS:
       unsupported sessions refuse it. Naming the resident harness again is a
       refusal: omit --harness for a same-harness model change. --host moves the
       session workdir to an allowed host and keeps the Tightbeam session.
+      --limit-fallback off restricts the session from its archetype's
+      automatic usage-limit fallback model, recording you, the time and an
+      optional reason; --limit-fallback on removes that restriction.
 
   work-item-create --title "<title>" [--spec-ref <name> --spec-sha256 <hex>]
                    [--priority <0..8>] [--key <idempotencyKey>]
@@ -1379,6 +1408,7 @@ COMMANDS:
   attest <assignmentId> --kind progress|completion|cannot-proceed|verdict
       [--commit-refs '[{"repo":"host:/abs/path","commit":"<commit>"}]']
       [--artifact <artifactId> --sha256 <hash>]
+      [--receipt <artifactId>:<sha256> ...]
          [--verdict <kind>] [--wait <wakeId>] [--note "..."]
          [--release-fact-kind <kind> --release-fact-scope <scope>
           --release-fact-principal-ref <principal>]
@@ -1386,6 +1416,13 @@ COMMANDS:
       holder; producer-card verdicts may be filed by any session or user.
       cannot-proceed requires a one-line --note of up to 140 characters, keeps the assignment open,
       and accepts the three release-fact flags only as one complete tuple.
+      --receipt verifies a live_mutation, evidence or policy assignment without commits:
+      its holder files --kind verdict --verdict verified citing artifacts recorded
+      on the assignment's work item by their recorded hash; code keeps its commit
+      evidence, and review rules are unchanged.
+      --artifact with --sha256 is a second route on this release: it verifies any
+      non-code assignment without declared files from one artifact recorded by its
+      holder for that assignment, with captured bytes that match the hash.
   attests <assignmentId>
       List every attest filed against an assignment.
   check-attest <attestId>
@@ -1532,6 +1569,13 @@ COMMANDS:
       gateway refuses it; George sends `/tightbeam add-user` from Clawline.
       Add a user, optionally as an admin. On an empty local org, the first user
       is created directly and becomes admin by the existing cold-start rule.
+  users
+      List every user, active and removed, with admin standing, creation
+      provenance, device and activity counts, and owned-row counts. Admin only.
+  remove-user <userId>
+      Remove one exact user. Removal is deactivation: history is kept, and the
+      user can no longer authenticate, be selected or act. Refuses self, the
+      last admin and any user who owns rows; nothing is reassigned. Admin only.
   approve-device [--user <userId>]
       Operator only: only an admin's paired device may issue a pairing code;
       George sends `/tightbeam approve-device` from Clawline or Chat and enters
@@ -1559,6 +1603,9 @@ COMMANDS:
   config get default-archetype|default-priority  read an organization default
   config set default-archetype <name>            set the default spawn archetype
   config set default-priority <0..8>              set the default card priority
+  config get owner-alerts-user|owner-alert-stall-ms  read an owner-alert setting
+  config set owner-alerts-user <userId>|""       send owner alerts to this user; "" clears it (alerts off)
+  config set owner-alert-stall-ms <ms>|""         set the no-progress alert threshold; "" clears it (4h default)
   host-env-set --host <host> --harness <harness> NAME=VALUE
       Set one host- and harness-scoped environment overlay. The result states
       when the adapter will observe the new value.
@@ -1766,6 +1813,7 @@ fn split_args(args: Vec<String>) -> Flags {
                         | "supersedes"
                         | "detail"
                         | "where"
+                        | "receipt"
                 ) {
                     repeated
                         .entry(name.to_owned())
@@ -3418,6 +3466,19 @@ fn parse_with_optional_catalog(
             let display_name =
                 nonempty(flags, "display").ok_or_else(|| "--display is required".to_owned())?;
             let harness = nonempty(flags, "harness");
+            let limit_fallback = nonempty(flags, "limit-fallback");
+            let limit_fallback_reason = nonempty(flags, "limit-fallback-reason");
+            if flags.contains_key("limit-fallback") && limit_fallback.as_deref() != Some("off") {
+                return Err("--limit-fallback on spawn must be off".to_owned());
+            }
+            if flags.contains_key("limit-fallback-reason")
+                && (limit_fallback.is_none() || limit_fallback_reason.is_none())
+            {
+                return Err(
+                    "--limit-fallback-reason requires a non-empty value and --limit-fallback off"
+                        .to_owned(),
+                );
+            }
             Ok(Command::Spawn {
                 identity: identity(flags)?,
                 owner_user_id: nonempty(flags, "owner"),
@@ -3431,6 +3492,8 @@ fn parse_with_optional_catalog(
                 handle: nonempty(flags, "name"),
                 host: nonempty(flags, "host"),
                 work_item_id: nonempty(flags, "work-item"),
+                limit_fallback,
+                limit_fallback_reason,
             })
         }
         "list" => Ok(Command::List {
@@ -4504,6 +4567,15 @@ fn parse_with_optional_catalog(
             if kind != "verdict" && wait_id.is_some() {
                 return Err("--wait is only valid when --kind is verdict".to_owned());
             }
+            let receipts = parsed.repeated.get("receipt").cloned().unwrap_or_default();
+            if receipts.iter().any(String::is_empty) {
+                return Err("--receipt requires <artifactId>:<sha256>".to_owned());
+            }
+            if !receipts.is_empty() && verdict.as_deref() != Some("verified") {
+                return Err(
+                    "--receipt is only valid with --kind verdict --verdict verified".to_owned(),
+                );
+            }
             Ok(Command::Attest {
                 identity: identity(flags)?,
                 mementos: inline_mementos(&parsed)?,
@@ -4512,6 +4584,7 @@ fn parse_with_optional_catalog(
                 verdict,
                 note,
                 commit_refs,
+                receipts,
                 artifact_id,
                 content_sha256,
                 wait_id,
@@ -4717,6 +4790,24 @@ fn parse_with_optional_catalog(
                 admin: flags.contains_key("admin"),
             })
         }
+        "users" => {
+            if parsed.positional.len() != 1 {
+                return Err("usage: tightbeam users".to_owned());
+            }
+            Ok(Command::Users {
+                identity: identity(flags)?,
+            })
+        }
+        "remove-user" => {
+            // Exactly one literal id: there is no bulk or pattern form.
+            if parsed.positional.len() != 2 {
+                return Err("usage: tightbeam remove-user <userId>".to_owned());
+            }
+            Ok(Command::RemoveUser {
+                identity: identity(flags)?,
+                user_id: parsed.positional[1].clone(),
+            })
+        }
         // Core fix (A) C8: operator-only verbs. They reach the gateway like any
         // other, which refuses every caller but an admin's paired device (C5).
         "approve-device" => {
@@ -4829,7 +4920,7 @@ fn parse_with_optional_catalog(
             }))
         }
         unknown => Err(format!(
-            "unknown command: {unknown} — run 'tightbeam help' for usage. Commands: ask, answer, return, wake, condition, fact-demand, fact-producer-claim, fact-producers, cancel-wake, attest, attests, check-attest, breathing, assign, assignment-get, assignments, dispatch, operator-ask, operator-rule, operator-withdraw, decision-requests, decision-request, revoke-assignment, reopen-assignment, repair-assignment, assignment-commitref-correct, work-item-create, work-item-handoff, work-item-update, work-item-get, attend, transcript, execution-map, execution-map-select, toplines, topline, topline-create, topline-update, topline-close, topline-reopen, topline-link-work, topline-unlink-work, topline-concern-create, topline-concern-link-work, topline-concern-unlink-work, topline-work-leave-unlinked, topline-placement-list, work-item-trace, work-item-icebox, work-item-reopen, work-item-close, work-item-fail, spawn, retire, retire-withdraw, session-rename, list, identity, kungfu, learn, unlearn, onboard, add-user, artifact-record, artifact-content-fetch, artifacts, workspace-cleanup, memento-set, mementos, people-send, people-update, people-reply, people-withdraw, people-status, people-collect, people-report, people-event, people-lookup, people-wait, harklight-send, harklight-read, harklight-ack, harklight-reply, harklight-result, harklight-briefings-catchup, harklight-follow, harklight-listener-restore, harklight-retry, config, host-env-set, host-env-list, host-env-unset, sentinel, doctor, assimilate, harness-process, host-memory"
+            "unknown command: {unknown} — run 'tightbeam help' for usage. Commands: ask, answer, return, wake, condition, fact-demand, fact-producer-claim, fact-producers, cancel-wake, attest, attests, check-attest, breathing, assign, assignment-get, assignments, dispatch, operator-ask, operator-rule, operator-withdraw, decision-requests, decision-request, revoke-assignment, reopen-assignment, repair-assignment, assignment-commitref-correct, work-item-create, work-item-handoff, work-item-update, work-item-get, attend, transcript, execution-map, execution-map-select, toplines, topline, topline-create, topline-update, topline-close, topline-reopen, topline-link-work, topline-unlink-work, topline-concern-create, topline-concern-link-work, topline-concern-unlink-work, topline-work-leave-unlinked, topline-placement-list, work-item-trace, work-item-icebox, work-item-reopen, work-item-close, work-item-fail, spawn, retire, retire-withdraw, session-rename, list, identity, kungfu, learn, unlearn, onboard, add-user, users, remove-user, artifact-record, artifact-content-fetch, artifacts, workspace-cleanup, memento-set, mementos, people-send, people-update, people-reply, people-withdraw, people-status, people-collect, people-report, people-event, people-lookup, people-wait, harklight-send, harklight-read, harklight-ack, harklight-reply, harklight-result, harklight-briefings-catchup, harklight-follow, harklight-listener-restore, harklight-retry, config, host-env-set, host-env-list, host-env-unset, sentinel, doctor, assimilate, harness-process, host-memory"
         )),
     }
 }
@@ -5038,7 +5129,7 @@ fn parse_host_toolchain_set(
 }
 
 fn parse_tune(parsed: &Flags, flags: &HashMap<String, String>) -> Result<Command, String> {
-    const USAGE: &str = "usage: tightbeam tune --session <key> (--harness <harness> [--model <model>] [--effort <level>] [--context <variant>] | --model <model> [--effort <level>] [--context <variant>] | --effort <level> | --fast on|off | --host <host>)";
+    const USAGE: &str = "usage: tightbeam tune --session <key> (--harness <harness> [--model <model>] [--effort <level>] [--context <variant>] | --model <model> [--effort <level>] [--context <variant>] | --effort <level> | --fast on|off | --host <host> | --limit-fallback off|on [--limit-fallback-reason <text>])";
     const ALLOWED: &[&str] = &[
         "session",
         "harness",
@@ -5047,6 +5138,8 @@ fn parse_tune(parsed: &Flags, flags: &HashMap<String, String>) -> Result<Command
         "context",
         "fast",
         "host",
+        "limit-fallback",
+        "limit-fallback-reason",
         "as",
         "as-user",
         "as-process",
@@ -5061,10 +5154,49 @@ fn parse_tune(parsed: &Flags, flags: &HashMap<String, String>) -> Result<Command
     };
     let session_key = required("session")?;
 
-    for name in ["harness", "model", "effort", "context", "fast", "host"] {
+    for name in [
+        "harness",
+        "model",
+        "effort",
+        "context",
+        "fast",
+        "host",
+        "limit-fallback",
+        "limit-fallback-reason",
+    ] {
         if flags.contains_key(name) && nonempty(flags, name).is_none() {
             return Err(format!("--{name} requires a non-empty value"));
         }
+    }
+
+    // The limit-fallback marker is its own control: it changes no engine
+    // field, so it travels alone.
+    if let Some(state) = nonempty(flags, "limit-fallback") {
+        if ["harness", "model", "effort", "context", "fast", "host"]
+            .iter()
+            .any(|name| flags.contains_key(*name))
+        {
+            return Err("--limit-fallback is mutually exclusive with --harness, --model, --effort, --context, --fast, and --host".to_owned());
+        }
+        let reason = nonempty(flags, "limit-fallback-reason");
+        match state.as_str() {
+            "off" => {}
+            "on" if reason.is_none() => {}
+            "on" => {
+                return Err(
+                    "--limit-fallback-reason is recorded only with --limit-fallback off".to_owned(),
+                );
+            }
+            _ => return Err("--limit-fallback must be off or on".to_owned()),
+        }
+        return Ok(Command::Tune {
+            identity: identity(flags)?,
+            session_key,
+            control: TuneControl::LimitFallback { state, reason },
+        });
+    }
+    if flags.contains_key("limit-fallback-reason") {
+        return Err("--limit-fallback-reason requires --limit-fallback off".to_owned());
     }
 
     let harness = nonempty(flags, "harness");
@@ -5191,7 +5323,17 @@ fn parse_config(parsed: &Flags, flags: &HashMap<String, String>) -> Result<Comma
         parsed.positional.get(3),
         parsed.positional.get(4),
     ) {
-        (Some("get"), Some(setting @ ("default-archetype" | "default-priority")), None, None) => Ok(Command::ConfigGet {
+        (
+            Some("get"),
+            Some(
+                setting @ ("default-archetype"
+                | "default-priority"
+                | "owner-alerts-user"
+                | "owner-alert-stall-ms"),
+            ),
+            None,
+            None,
+        ) => Ok(Command::ConfigGet {
             identity: identity(flags)?,
             setting: setting.to_owned(),
         }),
@@ -5210,8 +5352,29 @@ fn parse_config(parsed: &Flags, flags: &HashMap<String, String>) -> Result<Comma
                 value: value.clone(),
             })
         }
+        (Some("set"), Some("owner-alerts-user"), Some(value), None) => Ok(Command::ConfigSet {
+            identity: identity(flags)?,
+            setting: "owner-alerts-user".to_owned(),
+            value: value.clone(),
+        }),
+        (Some("set"), Some("owner-alert-stall-ms"), Some(value), None) => {
+            // "" clears the setting to its default.
+            if !value.is_empty()
+                && (value == "-0" || serde_json::from_str::<serde_json::Number>(value).is_err())
+            {
+                return Err(
+                    "owner-alert-stall-ms must be a positive integer number of milliseconds, or \"\" to clear it"
+                        .to_owned(),
+                );
+            }
+            Ok(Command::ConfigSet {
+                identity: identity(flags)?,
+                setting: "owner-alert-stall-ms".to_owned(),
+                value: value.clone(),
+            })
+        }
         _ => Err(
-            "usage: tightbeam config get default-archetype|default-priority | config set default-archetype <name> | config set default-priority <0..8>"
+            "usage: tightbeam config get default-archetype|default-priority|owner-alerts-user|owner-alert-stall-ms | config set default-archetype <name> | config set default-priority <0..8> | config set owner-alerts-user <userId>|\"\" | config set owner-alert-stall-ms <ms>|\"\" (\"\" clears an owner-alert setting)"
                 .to_owned(),
         ),
     }
@@ -7172,6 +7335,32 @@ mod tests {
     }
 
     #[test]
+    fn attest_help_lists_receipts_and_keeps_code_and_review_unchanged() {
+        let entry = render_command_help(None, "attest").unwrap();
+
+        for required in [
+            "[--receipt <artifactId>:<sha256> ...]",
+            "--receipt verifies a live_mutation, evidence or policy assignment without commits",
+            "code keeps its commit",
+            "review rules are unchanged",
+        ] {
+            assert!(
+                entry.contains(required),
+                "missing {required:?} from:\n{entry}"
+            );
+        }
+        // R8: no help text mentions policy activation. "policy" itself is now
+        // a receipt-eligible effect kind (amendment A2).
+        for forbidden in [
+            "attest-operational-evidence",
+            "evidence policy",
+            "policy selected",
+        ] {
+            assert!(!entry.contains(forbidden), "{forbidden:?} in:\n{entry}");
+        }
+    }
+
+    #[test]
     fn wake_help_preserves_agent_agency_at_the_notification_boundary() {
         let entry = render_command_help(None, "wake").unwrap();
 
@@ -7323,6 +7512,126 @@ mod tests {
                 serde_json::from_str::<serde_json::Value>(&request.body_json).unwrap(),
                 expected
             );
+        }
+    }
+
+    // Contract c R10: the limit-fallback marker is its own tune control and a
+    // spawn option, crossing as `limitFallback` and `limitFallbackReason`.
+    #[test]
+    fn limit_fallback_marker_forms_dispatch_and_illegal_forms_refuse() {
+        let cases = [
+            (
+                strings(&[
+                    "tune",
+                    "--session",
+                    "agent:coder:x s_1",
+                    "--limit-fallback",
+                    "off",
+                    "--limit-fallback-reason",
+                    "claude-only review",
+                    "--as-user",
+                    "mike",
+                ]),
+                serde_json::json!({
+                    "asUser": "mike",
+                    "verb": "tune",
+                    "sessionKey": "agent:coder:x s_1",
+                    "params": {
+                        "setting": "set_limit_fallback",
+                        "limitFallback": "off",
+                        "limitFallbackReason": "claude-only review"
+                    }
+                }),
+            ),
+            (
+                strings(&[
+                    "tune",
+                    "--session",
+                    "agent:coder:x s_1",
+                    "--limit-fallback",
+                    "on",
+                ]),
+                serde_json::json!({
+                    "verb": "tune",
+                    "sessionKey": "agent:coder:x s_1",
+                    "params": {"setting": "set_limit_fallback", "limitFallback": "on"}
+                }),
+            ),
+            (
+                strings(&[
+                    "spawn",
+                    "--display",
+                    "Worker",
+                    "--key",
+                    "k",
+                    "--limit-fallback",
+                    "off",
+                    "--limit-fallback-reason",
+                    "family pinned",
+                    "--as-user",
+                    "mike",
+                ]),
+                serde_json::json!({
+                    "asUser": "mike",
+                    "verb": "spawn",
+                    "params": {
+                        "displayName": "Worker",
+                        "idempotencyKey": "k",
+                        "limitFallback": "off",
+                        "limitFallbackReason": "family pinned"
+                    }
+                }),
+            ),
+        ];
+
+        for (args, expected) in cases {
+            let command = parse(args).expect("legal limit-fallback form parses");
+            let request = crate::dispatch::build_request(&command).expect("form dispatches");
+            assert_eq!(request.path, "/agent/dispatch");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&request.body_json).unwrap(),
+                expected
+            );
+        }
+
+        for args in [
+            strings(&["tune", "--session", "s_1", "--limit-fallback", "maybe"]),
+            strings(&["tune", "--session", "s_1", "--limit-fallback", ""]),
+            strings(&[
+                "tune",
+                "--session",
+                "s_1",
+                "--limit-fallback",
+                "on",
+                "--limit-fallback-reason",
+                "why",
+            ]),
+            strings(&[
+                "tune",
+                "--session",
+                "s_1",
+                "--limit-fallback-reason",
+                "no marker",
+            ]),
+            strings(&[
+                "tune",
+                "--session",
+                "s_1",
+                "--limit-fallback",
+                "off",
+                "--harness",
+                "claude",
+            ]),
+            strings(&["spawn", "--display", "Worker", "--limit-fallback", "on"]),
+            strings(&[
+                "spawn",
+                "--display",
+                "Worker",
+                "--limit-fallback-reason",
+                "no marker",
+            ]),
+        ] {
+            assert!(parse(args.clone()).is_err(), "accepted {args:?}");
         }
     }
 
@@ -7674,6 +7983,35 @@ mod tests {
     }
 
     #[test]
+    fn user_admin_commands_take_exact_arguments() {
+        assert_eq!(
+            parse(strings(&["users", "--as-user", "flynn"])),
+            Ok(Command::Users {
+                identity: Identity::User("flynn".to_owned())
+            })
+        );
+        assert_eq!(
+            parse(strings(&["remove-user", "guest"])),
+            Ok(Command::RemoveUser {
+                identity: Identity::Session,
+                user_id: "guest".to_owned()
+            })
+        );
+        let refused: [&[&str]; 3] = [
+            &["users", "extra"],
+            &["remove-user"],
+            &["remove-user", "a", "b"],
+        ];
+        for argv in refused {
+            assert!(
+                parse(strings(argv))
+                    .unwrap_err()
+                    .starts_with("usage: tightbeam ")
+            );
+        }
+    }
+
+    #[test]
     fn settlement_sends_sequence_validity_to_gateway_and_keeps_malformed_values_local() {
         let argv = [
             "settle-turn",
@@ -7836,6 +8174,7 @@ mod tests {
         assert_eq!(
             headings,
             [
+                "credential-health",
                 "ask",
                 "answer",
                 "return",
@@ -7853,6 +8192,8 @@ mod tests {
                 "attests",
                 "check-attest",
                 "add-user",
+                "users",
+                "remove-user",
                 "approve-device",
                 "deny-device",
                 "revoke-device",
@@ -7982,9 +8323,14 @@ mod tests {
             "onboard local-openai --name NAME --endpoint URL [--api-key]",
             "onboard github [--hostname github.com] [--remote URL]",
             "add-user <userId> [--admin]",
+            "users",
+            "remove-user <userId>",
             "config get default-archetype|default-priority",
             "config set default-archetype <name>",
             "config set default-priority <0..8>",
+            "config get owner-alerts-user|owner-alert-stall-ms",
+            "config set owner-alerts-user <userId>|\"\"",
+            "config set owner-alert-stall-ms <ms>|\"\"",
             "host-env-set --host <host> --harness <harness> NAME=VALUE",
             "host-env-list [--host <host>] [--harness <harness>]",
             "host-env-unset --host <host> --harness <harness> NAME",
@@ -9165,7 +9511,7 @@ mod tests {
     fn unknown_command_matches_reference_text() {
         assert_eq!(
             parse(strings(&["frobnicate", "--as-user", "sample-user"])),
-            Err("unknown command: frobnicate — run 'tightbeam help' for usage. Commands: ask, answer, return, wake, condition, fact-demand, fact-producer-claim, fact-producers, cancel-wake, attest, attests, check-attest, breathing, assign, assignment-get, assignments, dispatch, operator-ask, operator-rule, operator-withdraw, decision-requests, decision-request, revoke-assignment, reopen-assignment, repair-assignment, assignment-commitref-correct, work-item-create, work-item-handoff, work-item-update, work-item-get, attend, transcript, execution-map, execution-map-select, toplines, topline, topline-create, topline-update, topline-close, topline-reopen, topline-link-work, topline-unlink-work, topline-concern-create, topline-concern-link-work, topline-concern-unlink-work, topline-work-leave-unlinked, topline-placement-list, work-item-trace, work-item-icebox, work-item-reopen, work-item-close, work-item-fail, spawn, retire, retire-withdraw, session-rename, list, identity, kungfu, learn, unlearn, onboard, add-user, artifact-record, artifact-content-fetch, artifacts, workspace-cleanup, memento-set, mementos, people-send, people-update, people-reply, people-withdraw, people-status, people-collect, people-report, people-event, people-lookup, people-wait, harklight-send, harklight-read, harklight-ack, harklight-reply, harklight-result, harklight-briefings-catchup, harklight-follow, harklight-listener-restore, harklight-retry, config, host-env-set, host-env-list, host-env-unset, sentinel, doctor, assimilate, harness-process, host-memory".to_owned()),
+            Err("unknown command: frobnicate — run 'tightbeam help' for usage. Commands: ask, answer, return, wake, condition, fact-demand, fact-producer-claim, fact-producers, cancel-wake, attest, attests, check-attest, breathing, assign, assignment-get, assignments, dispatch, operator-ask, operator-rule, operator-withdraw, decision-requests, decision-request, revoke-assignment, reopen-assignment, repair-assignment, assignment-commitref-correct, work-item-create, work-item-handoff, work-item-update, work-item-get, attend, transcript, execution-map, execution-map-select, toplines, topline, topline-create, topline-update, topline-close, topline-reopen, topline-link-work, topline-unlink-work, topline-concern-create, topline-concern-link-work, topline-concern-unlink-work, topline-work-leave-unlinked, topline-placement-list, work-item-trace, work-item-icebox, work-item-reopen, work-item-close, work-item-fail, spawn, retire, retire-withdraw, session-rename, list, identity, kungfu, learn, unlearn, onboard, add-user, users, remove-user, artifact-record, artifact-content-fetch, artifacts, workspace-cleanup, memento-set, mementos, people-send, people-update, people-reply, people-withdraw, people-status, people-collect, people-report, people-event, people-lookup, people-wait, harklight-send, harklight-read, harklight-ack, harklight-reply, harklight-result, harklight-briefings-catchup, harklight-follow, harklight-listener-restore, harklight-retry, config, host-env-set, host-env-list, host-env-unset, sentinel, doctor, assimilate, harness-process, host-memory".to_owned()),
         );
     }
 
@@ -10094,6 +10440,8 @@ mod tests {
                     handle: Some("reviewer".to_owned()),
                     host: Some("testhost-c".to_owned()),
                     work_item_id: None,
+                    limit_fallback: None,
+                    limit_fallback_reason: None,
                 },
             ),
             (

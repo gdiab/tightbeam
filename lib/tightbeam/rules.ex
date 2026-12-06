@@ -100,7 +100,7 @@ defmodule Tightbeam.Rules do
                  "archetypes"
                ])
   @verification_keys MapSet.new(["trigger", "terminal", "fallback"])
-  @policy_purposes ~w(wait-effort-relief wait-verification-admission attest-file-effect-evidence attest-operational-evidence)
+  @policy_purposes ~w(wait-effort-relief wait-verification-admission attest-file-effect-evidence)
   @recurrence_keys MapSet.new([
                      "scope",
                      "fingerprint",
@@ -2354,7 +2354,7 @@ defmodule Tightbeam.Rules do
   def retired_policy?(policy),
     do:
       is_map(policy) and
-        Map.get(policy, "purpose") in ~w(wait-effort-relief wait-verification-admission)
+        Map.get(policy, "purpose") in ~w(wait-effort-relief wait-verification-admission attest-operational-evidence)
 
   defp unsupported_policy_purpose?(policy) when is_map(policy) do
     purpose = Map.get(policy, "purpose")
@@ -3890,8 +3890,38 @@ defmodule Tightbeam.Rules do
         {nil, cache}
 
       assignment, cache ->
-        {Assignments.qualifying_review_verdict_kinds(db, assignment.id, assignment.holder_key),
-         cache}
+        kinds =
+          if assignment.effect_kind == "code" and get_in(call, [:params, :kind]) == "completion" do
+            # Let the transaction report uncovered producer commits by hash;
+            # this rule only distinguishes a clean independent review from no
+            # such review or a blocking review verdict.
+            linked =
+              Assignments.qualifying_review_verdict_kinds(
+                db,
+                assignment.id,
+                assignment.holder_key
+              )
+
+            # Amendment A1r3: when the linked selection yields no clean review,
+            # the commit-keyed fallback the completion transaction applies
+            # decides here too, so the rule never pre-empts it.
+            if linked == [] and
+                 Assignments.commit_keyed_review_qualifies?(
+                   db,
+                   assignment.id,
+                   assignment.holder_key
+                 ),
+               do: ["reviewed-clean"],
+               else: linked
+          else
+            Assignments.qualifying_review_verdict_kinds(
+              db,
+              assignment.id,
+              assignment.holder_key
+            )
+          end
+
+        {kinds, cache}
     end)
   end
 

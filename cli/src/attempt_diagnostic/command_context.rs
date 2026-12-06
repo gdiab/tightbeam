@@ -179,6 +179,8 @@ impl CommandContext {
             IdentityApply { .. } => ("cli.identity_apply", DispatchPath),
             Onboard { .. } => ("cli.onboard", CatalogAndDispatch),
             AddUser { .. } => ("cli.add_user", DispatchPath),
+            Users { .. } => ("cli.users", DispatchPath),
+            RemoveUser { .. } => ("cli.remove_user", DispatchPath),
             ApproveDevice { .. } => ("cli.approve_device", DispatchPath),
             DenyDevice { .. } => ("cli.deny_device", DispatchPath),
             RevokeDevice { .. } => ("cli.revoke_device", DispatchPath),
@@ -395,6 +397,7 @@ fn dispatch_effect(command: &Command) -> EffectContract {
         | SentinelSubscriptions { .. }
         | SentinelEnvList { .. }
         | ConfigGet { .. }
+        | Users { .. }
         | HostEnvList { .. }
         | HarnessProcesses { .. }
         | HostMemory { .. }
@@ -549,6 +552,7 @@ fn dispatch_effect(command: &Command) -> EffectContract {
         | SubtreeGuidanceWithdraw { .. }
         | Onboard { .. }
         | AddUser { .. }
+        | RemoveUser { .. }
         | ApproveDevice { .. }
         | DenyDevice { .. }
         | RevokeDevice { .. }

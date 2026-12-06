@@ -380,6 +380,7 @@ defmodule Tightbeam.RowReactions do
         event,
         Snapshot.subtree_facts(txn, event, Snapshot.current(txn, event, %{}))
       )
+
     actions = Store.admit(txn, event, facts)
     Enum.each(actions, &execute_action(txn, event, &1, event["at"]))
     Store.actions(txn, event["org"], event["id"])

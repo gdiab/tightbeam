@@ -132,7 +132,8 @@ defmodule Tightbeam.ReleaseProvenancePackagingTest do
             "CANDIDATE_REF" => "refs/heads/release-candidate/example"
           },
           %{
-            "GITHUB_WORKFLOW_REF" => "clickety-clacks/tightbeam/.github/workflows/ci.yml@refs/heads/main"
+            "GITHUB_WORKFLOW_REF" =>
+              "clickety-clacks/tightbeam/.github/workflows/ci.yml@refs/heads/main"
           },
           %{"GITHUB_REF_TYPE" => "tag", "GITHUB_REF" => "refs/tags/v1.2.3+1"}
         ] do
