@@ -53,8 +53,16 @@ defmodule Tightbeam.Application do
       # arises on the fresh install this refusal is for. If a quiet refusal is ever
       # wanted for them, it needs its own authority and its own test.
       case Tightbeam.Gateway.preflight(config) do
-        {:ok, installed} -> config |> apply_installed_defaults(installed) |> start_tree()
-        {:error, {:no_harness_cli, message}} -> refuse(message)
+        {:ok, installed} ->
+          config = apply_installed_defaults(config, installed)
+
+          case Tightbeam.DistributionBootstrap.run(config) do
+            :ok -> start_tree(config)
+            {:error, {:guarded_distribution, message}} -> refuse(message)
+          end
+
+        {:error, {:no_harness_cli, message}} ->
+          refuse(message)
       end
     else
       # Test env: unit tests own their supervision; boot the tree explicitly.

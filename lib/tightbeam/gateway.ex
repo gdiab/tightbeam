@@ -233,14 +233,19 @@ defmodule Tightbeam.Gateway do
 
     File.write!(
       gateway_path,
-      JSON.encode!(%{
-        port: config.port,
-        cliToken: cli_token,
-        node: System.get_env("RELEASE_NODE"),
-        ownedPid: owned_pid,
-        ownedCommand: ps_field(owned_pid, "command"),
-        ownedStart: ps_field(owned_pid, "lstart")
-      })
+      JSON.encode!(
+        Map.merge(
+          %{
+            port: config.port,
+            cliToken: cli_token,
+            node: System.get_env("RELEASE_NODE"),
+            ownedPid: owned_pid,
+            ownedCommand: ps_field(owned_pid, "command"),
+            ownedStart: ps_field(owned_pid, "lstart")
+          },
+          Tightbeam.DistributionBootstrap.gateway_fields()
+        )
+      )
     )
 
     File.chmod!(gateway_path, 0o600)
