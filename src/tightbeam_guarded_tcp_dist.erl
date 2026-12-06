@@ -332,4 +332,3 @@ call(Gate, Request) ->
 
 reply(To, Ref, Reply) ->
     To ! {Ref, Reply}.
-
