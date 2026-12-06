@@ -99,8 +99,8 @@ defmodule Tightbeam.Wire.Socket do
   @impl true
   def handle_in({data, opcode: :text}, state) do
     cond do
-      device_revoked?(state) -> stop_device_revoked(state)
       user_removed?(state) -> stop_user_removed(state)
+      device_revoked?(state) -> stop_device_revoked(state)
       true -> handle_text(data, state)
     end
   end
@@ -219,11 +219,11 @@ defmodule Tightbeam.Wire.Socket do
           token != state.deps[:ping_token] ->
             {:ok, state}
 
-          device_revoked?(state) ->
-            stop_device_revoked(state)
-
           user_removed?(state) ->
             stop_user_removed(state)
+
+          device_revoked?(state) ->
+            stop_device_revoked(state)
 
           true ->
             state = schedule_ping(state)

@@ -14,6 +14,21 @@ defmodule Tightbeam.OperationalReceipts do
   @operational_kinds ~w(live_mutation evidence policy)
   @receipt ~r/\A([^:\s]+):([0-9a-f]{64})\z/
 
+  @ddl """
+  CREATE TABLE IF NOT EXISTS attest_receipts (
+    attestId   TEXT NOT NULL REFERENCES attests(id),
+    ordinal    INTEGER NOT NULL CHECK (ordinal >= 1),
+    artifactId TEXT NOT NULL REFERENCES artifacts(artifactId),
+    sha256     TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 = lower(sha256)),
+    PRIMARY KEY (attestId, ordinal),
+    UNIQUE (attestId, artifactId)
+  );
+  """
+
+  @doc "Install the additive receipt store."
+  @spec ensure_schema(DB.server()) :: :ok | {:error, term()}
+  def ensure_schema(db \\ Tightbeam.DB), do: DB.execute(db, @ddl)
+
   def operational_kinds, do: @operational_kinds
   def operational?(effect_kind), do: effect_kind in @operational_kinds
 
