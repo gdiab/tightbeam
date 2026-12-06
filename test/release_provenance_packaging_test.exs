@@ -218,7 +218,7 @@ defmodule Tightbeam.ReleaseProvenancePackagingTest do
 
     env = Enum.map(keys, fn key -> {key, Map.get(overrides, key)} end)
 
-    Tightbeam.TestIsolation.cmd("sh", [@script, destination],
+    Tightbeam.TestIsolation.run_script!("packaging/write-release-provenance.sh", [destination],
       cd: directory,
       env: env,
       stderr_to_stdout: true
