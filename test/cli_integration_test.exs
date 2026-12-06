@@ -3376,9 +3376,9 @@ defmodule Tightbeam.CliIntegrationTest do
            } = machine_line!(refused)
   end
 
-  # Substrate evidence checks report missing facts without refusing completion;
-  # accepting the write creates no remedy episode or wake.
-  test "real CLI records missing code completion evidence as FYIs on a rule-free org", ctx do
+  # Substrate evidence checks fail closed even without loaded rules; refusing
+  # the write creates no remedy episode or wake.
+  test "real CLI refuses bare code completion without required evidence or remedies", ctx do
     Rules.load!(ctx.base_dir, Map.keys(ctx.handlers))
 
     coder =
@@ -3427,31 +3427,30 @@ defmodule Tightbeam.CliIntegrationTest do
 
     work_id = JSON.decode!(assigned)["id"]
 
-    {accepted, accepted_status} =
+    {refused, refused_status} =
       Tightbeam.FixtureSession.cmd(ctx.binary, ["attest", work_id, "--kind", "completion"],
         cd: coder_dir,
         stderr_to_stdout: true
       )
 
-    assert accepted_status == 0
-    result = JSON.decode!(accepted)
+    assert refused_status != 0
 
-    expected = [
-      "FYI: this code assignment has no verified verdict from its holder; decide for yourself whether that is acceptable",
-      "FYI: this code assignment has no review conclusion; decide for yourself whether that is acceptable"
-    ]
+    assert %{
+             "ok" => false,
+             "httpStatus" => 400,
+             "error" => %{
+               "code" => "inapplicable_code_evidence",
+               "message" =>
+                 "code completion requires a holder verification and the latest independent clean review, unless review is pending"
+             }
+           } = machine_line!(refused)
 
-    assert result["fyi"] == expected
-    assert result["attest"]["fyi"] == expected
-
-    assert {:ok, [["closed", closing_attest_id]]} =
+    assert {:ok, [["open", nil]]} =
              DB.query(ctx.db, "SELECT state,closingAttestId FROM assignments WHERE id=?1", [
                work_id
              ])
 
-    assert closing_attest_id == result["attest"]["id"]
-
-    assert {:ok, [[1]]} =
+    assert {:ok, [[0]]} =
              DB.query(
                ctx.db,
                "SELECT count(*) FROM attests WHERE assignmentId=?1 AND kind='completion'",
