@@ -286,6 +286,10 @@ defmodule Tightbeam.Gateway do
     end
 
     adapter_config = config |> Map.put(:cli_bin, cli_bin) |> Map.put(:db, db)
+
+    memory_guard? =
+      Map.get(config, :memory_guard, Application.get_env(:tightbeam, :memory_guard, true))
+
     adapter_context = fn key -> Placement.adapter_context(adapter_config, key) end
 
     adapter_opts = fn {harness, _, host} = key, context ->
@@ -388,6 +392,7 @@ defmodule Tightbeam.Gateway do
           delivery_opts: delivery_config,
           internal_consumers: %{
             "rate_limit_reset" => &Tightbeam.RateLimitReset.release(db, &1),
+            "memory_guard_quota" => &Tightbeam.MemoryGuard.Admission.quota_wake(db, &1),
             # These internal consumers remain only to drain wakes persisted by
             # pre-removal releases. They intentionally neither read generations
             # nor send effort-check-in decisions/notices.
@@ -410,6 +415,12 @@ defmodule Tightbeam.Gateway do
          {Tightbeam.PairingAdmission, name: Tightbeam.PairingAdmission},
          {Tightbeam.DeliveryDeadlines, db: db},
          {Tightbeam.Spinup.Flight, name: Tightbeam.Spinup.Flight},
+         if(memory_guard?,
+           do: {Tightbeam.MemoryGuard, db: db, base_dir: config.base_dir, cli_bin: cli_bin}
+         ),
+         if(memory_guard?,
+           do: {Tightbeam.MemoryGuard.Watcher, db: db, base_dir: config.base_dir}
+         ),
          {DynamicSupervisor, strategy: :one_for_one, name: Tightbeam.AdapterSupervisor},
          {Tightbeam.RunningModel, db: db, name: Tightbeam.RunningModel},
          {Tightbeam.AdapterCoordinator,
@@ -1384,6 +1395,28 @@ defmodule Tightbeam.Gateway do
               denial
           end
         end),
+      # Memory limits v1.1 R12b: any caller may read a host's mode, what it
+      # lacks, its effective settings and counts. No process list, pid or
+      # command line.
+      {"host-memory", []} => fn call ->
+        host = Map.get(call.params, :host) || Placement.local_host_name()
+
+        case Tightbeam.MemoryGuard.read(host) do
+          nil ->
+            if Tightbeam.MemoryGuard.running?(),
+              do: Placement.unknown_host_denial(host),
+              else: %{
+                code: "memory_guard_unavailable",
+                message: "the memory guard is not running"
+              }
+
+          read ->
+            read
+        end
+      end,
+      # R17: an admin changes one setting; it applies without a restart.
+      {"host-memory-set", []} =>
+        admin_call_handler(db, fn call -> host_memory_set(config, db, call) end),
       # Readable by any caller, like kungfu-list: names, states and shipped setup
       # text only, never a setting value, so doctor can report it from a session.
       {"sentinel-list", []} => fn call ->
@@ -2547,6 +2580,145 @@ defmodule Tightbeam.Gateway do
 
   defp harness_exit_cause(_db, _session, _seq, _raw_reason), do: nil
 
+  # Memory limits v1.1 R8: a memory kill is never a quota or harness-health
+  # event. Its turn skips the limit-fallback hold, the failed-intent retry and
+  # the harness-health observation (classification, evidence, incidents,
+  # parks, resets) that every other failure passes through.
+  defp memory_record_in_txn(_txn, nil, classify), do: classify.()
+  defp memory_record_in_txn(_txn, _memory_kill, _classify), do: nil
+
+  defp memory_kill_for(db, %{host: host, harness: harness} = session, turn)
+       when is_binary(host) and not is_nil(harness) do
+    if Tightbeam.MemoryGuard.running?() do
+      key = {Harness.parse!(to_string(harness)).id(), "shared", host}
+      started = turn_started_at(db, turn.seq)
+
+      Tightbeam.MemoryGuard.memory_kill(%{
+        host: host,
+        harness_session_id:
+          case Org.current_pointer(db, session.session_key) do
+            %{harness_session_id: sid} -> sid
+            _ -> nil
+          end,
+        adapter_key: key,
+        adapter_launch_id: adapter_launch_at(db, key, started),
+        since: started || 0
+      })
+    end
+  end
+
+  defp memory_kill_for(_db, _session, _turn), do: nil
+
+  # v1.13 FS2: the launch step's own refusal record for this turn's session
+  # process, made at or after the turn's claim.
+  # When the refusals cannot be read, whether the step refused is unknown: the
+  # turn is settled as a refusal of unknown reason, never as harness-health
+  # evidence, and the step's prerequisites hold further launches until they
+  # read again.
+  defp step_refusal_for(config, db, %{session_key: session_key} = session, turn) do
+    case step_session?(session) && Org.current_pointer(db, session_key) do
+      %{harness_session_id: sid} when is_binary(sid) ->
+        case Tightbeam.MemoryGuard.Records.refusal_for(
+               config.base_dir,
+               sid,
+               turn_started_at(db, turn.seq) || 0
+             ) do
+          {:error, reason} -> unknown_step_refusal(reason)
+          refusal -> refusal
+        end
+
+      _ ->
+        nil
+    end
+  rescue
+    error -> unknown_step_refusal(Exception.message(error))
+  end
+
+  # Only a local session process of a harness that launches them goes
+  # through the launch step.
+  defp step_session?(%{host: host, harness: harness}) when is_binary(harness) do
+    host == Tightbeam.Placement.local_host_name() and
+      Tightbeam.Harness.session_processes?(Tightbeam.Harness.parse!(harness))
+  rescue
+    _ -> false
+  end
+
+  defp step_session?(_session), do: false
+
+  defp unknown_step_refusal(reason),
+    do: %{
+      launch_id: nil,
+      reason: "unknown: the launch step's refusal records cannot be read (#{reason})",
+      at: nil
+    }
+
+  defp turn_started_at(db, seq) do
+    case DB.query(db, "SELECT startedAt FROM turns WHERE seq=?1", [seq]) do
+      {:ok, [[started]]} when is_integer(started) -> started
+      _ -> nil
+    end
+  end
+
+  defp dispatched_turn?(db, seq) do
+    match?(
+      {:ok, [[1]]},
+      DB.query(
+        db,
+        "SELECT 1 FROM turn_lifecycle_events WHERE turnSeq=?1 AND kind='prompt_dispatched' LIMIT 1",
+        [seq]
+      )
+    )
+  end
+
+  # The adapter launch of `key` that was current when the turn started.
+  defp adapter_launch_at(db, key, started) do
+    name = HarnessProcess.adapter_key_name(key)
+
+    db
+    |> HarnessProcess.latest_of_key(name, started)
+    |> case do
+      %{launch_id: launch_id} -> launch_id
+      nil -> nil
+    end
+  rescue
+    _ -> nil
+  end
+
+  # Memory limits v1.1 R15: an exit that was not a memory kill records the
+  # exit signal where the helper reported it and whether the host was below
+  # the floor then, so an owner can read "stopped by a signal while the host
+  # was low on memory". Tightbeam never guesses that earlyoom sent it.
+  defp harness_exit_detail(db, %{host: host, harness: harness}, turn)
+       when is_binary(host) and not is_nil(harness) do
+    key = {Harness.parse!(to_string(harness)).id(), "shared", host}
+
+    case Tightbeam.MemoryGuard.adapter_exit(
+           adapter_launch_at(db, key, turn_started_at(db, turn.seq))
+         ) do
+      %{status: status, host_low: low} ->
+        %{
+          exitSignal: if(is_integer(status) and status > 128, do: status - 128),
+          exitStatus: status,
+          hostLowOnMemory: low
+        }
+
+      nil ->
+        %{hostLowOnMemory: host_low_now(host)}
+    end
+  end
+
+  defp harness_exit_detail(_db, _session, _turn), do: %{}
+
+  defp host_low_now(host) do
+    case Tightbeam.MemoryGuard.host_view(host) do
+      %{available: available, settings: %{floor_hold: hold}} when is_number(available) ->
+        available < hold
+
+      _ ->
+        nil
+    end
+  end
+
   # R8: an operator settle records its requesting principal on the terminal.
   defp settle_principal({:unknown_effect, "operator_settle", %{principal: principal}})
        when is_binary(principal),
@@ -3154,6 +3326,9 @@ defmodule Tightbeam.Gateway do
             turn_attrs
             |> Map.put(:trigger_source, "batch")
             |> Map.put(:batch_member_count, count)
+            # Memory limits R3a: the user posts this carrier carries, counted
+            # by the delivery's own pass (no rescan at enqueue).
+            |> Map.put(:user_posts, length(human_source_messages))
             |> Map.put(
               :is_batch_carrier,
               chat_message_format == "member-rows-v1" and
@@ -3712,7 +3887,10 @@ defmodule Tightbeam.Gateway do
             messageId: nil,
             startedAt: nil,
             queueDepth: depth,
-            settlement: status_turn_settlement(db, session)
+            settlement: status_turn_settlement(db, session),
+            # Memory limits v1.1 R7: every standing reason holding the next turn.
+            held: Tightbeam.MemoryGuard.HeldState.read(db, session),
+            memoryGuardEvents: memory_guard_events(db, session_key)
           },
           context: nil,
           approval: nil,
@@ -4028,6 +4206,7 @@ defmodule Tightbeam.Gateway do
       item
       |> Map.put(:po_association, SessionPoAssociations.get(db, session.session_key))
       |> Map.put(:turn_settlement, list_turn_settlement(db, session))
+      |> Map.put(:held_state, Tightbeam.MemoryGuard.HeldState.read(db, session))
 
     case Map.get(
            Tightbeam.RecordFyis.list_many(db, "session", [session.session_key]),
@@ -4053,6 +4232,30 @@ defmodule Tightbeam.Gateway do
     )
   rescue
     _ -> false
+  end
+
+  # Memory limits v1.1 R4/R7/R11: the memory guard's lifecycle records for one
+  # session (holds, idle closes, ended trees, admission resumption), newest
+  # first. Counts and reasons only.
+  defp memory_guard_events(db, session_key) do
+    case DB.query(
+           db,
+           """
+           SELECT ts,kind,detail FROM lifecycle_events
+           WHERE subject=?1 AND kind IN ('memory_guard_hold','memory_guard_idle_closed',
+             'memory_tree_ended','admission_resumed','admission_hold_remaining')
+           ORDER BY id DESC LIMIT 10
+           """,
+           [session_key]
+         ) do
+      {:ok, rows} ->
+        Enum.map(rows, fn [ts, kind, detail] ->
+          %{at: ts, kind: kind, detail: (detail && JSON.decode!(detail)) || nil}
+        end)
+
+      _ ->
+        []
+    end
   end
 
   # A catalog entry for a reader who has to pick one — an operator reading a
@@ -5078,12 +5281,51 @@ defmodule Tightbeam.Gateway do
             # harness-exit error is an unknown effect (cause harness_exited), not a
             # known failure. Being failed_unknown, it gets no health-redelivery row
             # and no retry (R5).
-            unknown_cause = harness_exit_cause(db, active_session, turn.seq, raw_reason)
+            #
+            # Memory limits v1.1 R8-R10: the guard's own record of a memory kill
+            # decides first, before any error-text classification. A dispatched
+            # prompt so ended is an unknown effect with cause memory_limit; one
+            # never dispatched follows R9's not-started rule.
+            memory_kill = memory_kill_for(db, active_session, turn)
+            dispatched? = memory_kill != nil and dispatched_turn?(db, turn.seq)
+
+            # Memory limits v1.13 FS2: the launch step refused to start the
+            # session process, so the harness never received the prompt. The
+            # turn is not started: re-admitted, never harness-health, incident
+            # or quota evidence.
+            step_refusal =
+              if is_nil(memory_kill), do: step_refusal_for(config, db, active_session, turn)
+
+            unknown_cause =
+              cond do
+                memory_kill != nil and dispatched? -> "memory_limit"
+                memory_kill != nil -> nil
+                true -> harness_exit_cause(db, active_session, turn.seq, raw_reason)
+              end
+
+            exit_detail =
+              if unknown_cause == "harness_exited",
+                do: harness_exit_detail(db, active_session, turn),
+                else: %{}
 
             prewrite_evidence =
               Tightbeam.NoticeSubmission.prewrite_evidence(failed_stage, raw_reason)
 
             reason = turn_failure_reason(reason, classified_reason, active_session)
+
+            reason =
+              cond do
+                memory_kill != nil and not dispatched? ->
+                  Tightbeam.MemoryGuard.Settlement.not_started_reason(memory_kill)
+
+                step_refusal != nil ->
+                  "Tightbeam did not start this agent's process: its memory guard's launch step " <>
+                    "refused (#{step_refusal.reason}). Nothing ran; Tightbeam queues the turn again " <>
+                    "unless its session can take no new turn."
+
+                true ->
+                  reason
+              end
 
             role_model_choices =
               role_model_choices_for_failure(
@@ -5166,25 +5408,51 @@ defmodule Tightbeam.Gateway do
               end
 
               if unknown_cause,
-                do: :ok = Tightbeam.UnknownEffect.record_in_txn(txn, turn.seq, unknown_cause)
+                do:
+                  :ok =
+                    Tightbeam.UnknownEffect.record_in_txn(
+                      txn,
+                      turn.seq,
+                      unknown_cause,
+                      if(memory_kill, do: memory_kill, else: exit_detail)
+                    )
+
+              if memory_kill != nil and not dispatched?,
+                do:
+                  Tightbeam.MemoryGuard.Admission.not_started_in_txn(
+                    txn,
+                    turn.seq,
+                    active_session.host
+                  )
+
+              if step_refusal != nil,
+                do:
+                  Tightbeam.MemoryGuard.Admission.step_refused_in_txn(
+                    txn,
+                    turn.seq,
+                    active_session.host,
+                    step_refusal
+                  )
 
               if prewrite_evidence do
                 Tightbeam.NoticeSubmission.restore_in_txn(txn, turn, prewrite_evidence)
               end
 
-              unless HarnessHealth.pi_typed_turn_failure?(active_session, raw_reason) or
-                       not is_nil(unknown_cause) do
-                Tightbeam.Wakes.preserve_failed_intent_for_terminal_in_txn(txn, turn.seq)
-              end
+              memory_record_in_txn(txn, memory_kill || step_refusal, fn ->
+                unless HarnessHealth.pi_typed_turn_failure?(active_session, raw_reason) or
+                         not is_nil(unknown_cause) do
+                  Tightbeam.Wakes.preserve_failed_intent_for_terminal_in_txn(txn, turn.seq)
+                end
 
-              HarnessHealth.observe_turn_failure_in_txn(
-                txn,
-                active_session,
-                turn,
-                failed_stage,
-                ErrorDiagnostic.diagnosed(raw_reason, diagnostic),
-                defer_redelivery: not is_nil(unknown_cause)
-              )
+                HarnessHealth.observe_turn_failure_in_txn(
+                  txn,
+                  active_session,
+                  turn,
+                  failed_stage,
+                  ErrorDiagnostic.diagnosed(raw_reason, diagnostic),
+                  defer_redelivery: not is_nil(unknown_cause)
+                )
+              end)
             end
 
             {:error,
@@ -5197,7 +5465,7 @@ defmodule Tightbeam.Gateway do
                    do: "failed_unknown",
                    else: "failed"
                  ),
-               terminal_cause: unknown_cause,
+               terminal_cause: unknown_cause || if(memory_kill, do: "memory_limit"),
                terminal_principal: settle_principal(raw_reason),
                terminal_publish: failure_publish,
                record_in_txn: record_in_txn,
@@ -6328,6 +6596,89 @@ defmodule Tightbeam.Gateway do
   end
 
   defp with_relearn_setup(result, _config, _db), do: result
+
+  defp host_memory_set(config, db, call) do
+    p = call.params
+
+    with host when is_binary(host) <- p[:host],
+         name when is_binary(name) <- p[:name],
+         value when is_binary(value) <- p[:value],
+         true <-
+           Map.has_key?(Placement.hosts(config.base_dir, db), host) ||
+             {:error, Placement.unknown_host_denial(host)} do
+      mem_total =
+        case Tightbeam.MemoryGuard.host_view(host) do
+          %{settings: %{mem_total: total}} -> total
+          _ -> nil
+        end
+
+      case DB.transaction(db, fn txn ->
+             Tightbeam.MemoryGuard.Settings.set_in_txn(
+               txn,
+               host,
+               name,
+               value,
+               call.origin,
+               mem_total
+             )
+           end) do
+        {:ok, {:ok, row}} ->
+          effect =
+            case Tightbeam.MemoryGuard.settings_changed(host) do
+              :ok ->
+                "applies to the next decision on #{host}, without a restart"
+
+              {:error, {:not_applied, reason}} ->
+                "stored, but NOT yet applied: #{reason}"
+
+              {:error, :memory_guard_not_configured} ->
+                "stored, but NOT applied: no memory guard runs on this gateway"
+
+              {:error, {:memory_guard_unavailable, _} = reason}
+              when name == "mode" and value == "off" ->
+                case Tightbeam.MemoryGuard.Unguarded.bring_off_into_force(
+                       db,
+                       host,
+                       config.base_dir,
+                       local?: host == Placement.local_host_name()
+                     ) do
+                  :in_force ->
+                    "in force on #{host} without the memory guard: no memory limit of " <>
+                      "Tightbeam's remains there; sessions on a running adapter start again"
+
+                  {:not_applied, why} ->
+                    "stored, but NOT yet applied: the memory guard did not answer " <>
+                      "(#{inspect(reason)}), and off cannot take effect without it: #{why}"
+                end
+
+              {:error, reason} ->
+                "stored, but NOT yet applied: the memory guard did not answer " <>
+                  "(#{inspect(reason)}); it applies when the guard next reads its settings"
+            end
+
+          %{
+            setting: %{
+              host: row.host,
+              name: row.name,
+              value: row.value,
+              setBy: row.set_by,
+              setAt: row.set_at
+            },
+            effect: effect,
+            hostMemory: Tightbeam.MemoryGuard.read(host)
+          }
+
+        {:ok, {:error, denial}} ->
+          denial
+
+        {:error, error} ->
+          raise error
+      end
+    else
+      {:error, denial} -> denial
+      _ -> %{code: "invalid_params", message: "usage: host-memory set --host <host> NAME VALUE"}
+    end
+  end
 
   defp harness_env_set(db, call) do
     p = call.params
@@ -8904,6 +9255,7 @@ defmodule Tightbeam.Gateway do
           |> maybe_add_replaced_wake_ids(wake)
           |> maybe_add_producer_warning(wake)
           |> maybe_add_after_fact_hint(db, p)
+          |> maybe_add_recipient_held(db, session_key)
         else
           wake
         end
@@ -9454,6 +9806,18 @@ defmodule Tightbeam.Gateway do
 
   defp wake_response(wake) do
     %{wake_id: wake.wake_id, due_at: wake.due_at, state: wake.state}
+  end
+
+  defp maybe_add_recipient_held(response, db, session_key) do
+    with %{} = session <- Org.get(db, session_key),
+         result when is_binary(result) <-
+           Tightbeam.MemoryGuard.HeldState.sender_result(
+             Tightbeam.MemoryGuard.HeldState.read(db, session)
+           ) do
+      Map.put(response, :queued, result)
+    else
+      _ -> response
+    end
   end
 
   defp maybe_add_wait_reason(response, %{wait_reason: reason}) when is_binary(reason),

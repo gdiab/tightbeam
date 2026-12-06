@@ -623,6 +623,7 @@ defmodule Tightbeam.SessionLane do
     Process.demonitor(ref, [:flush])
     finalize(state, seq, outcome)
     report_state(state, nil)
+    Tightbeam.MemoryGuard.turn_finished(state.session_key)
     {:noreply, maybe_start(%{state | task_ref: nil})}
   end
 
@@ -635,10 +636,12 @@ defmodule Tightbeam.SessionLane do
     EventLog.lifecycle(state.db, "turn_task_crash", state.session_key, inspect(reason))
     finalize(state, seq, crash_outcome(reason, seq))
     report_state(state, nil)
+    Tightbeam.MemoryGuard.turn_finished(state.session_key)
     {:noreply, maybe_start(%{state | task_ref: nil})}
   end
 
   def handle_info({:DOWN, ref, :process, _pid, _}, %{task_ref: ref} = state) do
+    Tightbeam.MemoryGuard.turn_finished(state.session_key)
     {:noreply, maybe_start(%{state | task_ref: nil})}
   end
 
@@ -670,6 +673,7 @@ defmodule Tightbeam.SessionLane do
     end
 
     Process.demonitor(ref, [:flush])
+    Tightbeam.MemoryGuard.turn_finished(state.session_key)
 
     state = %{
       state
@@ -728,10 +732,25 @@ defmodule Tightbeam.SessionLane do
   end
 
   defp claim_and_start(state) do
-    if harness_parked?(state) do
-      %{state | held: held_by_fence(state)}
-    else
-      claim_next(%{state | held: nil})
+    cond do
+      harness_parked?(state) ->
+        %{state | held: held_by_fence(state)}
+
+      memory_held?(state) ->
+        state
+
+      true ->
+        claim_next(%{state | held: nil})
+    end
+  end
+
+  # A turn whose session process cannot be admitted stays queued and unclaimed.
+  # The memory guard nudges the lane when the standing hold is released.
+  defp memory_held?(state) do
+    case Tightbeam.MemoryGuard.admit(state.session_key, state.db) do
+      :ok -> false
+      :no_turn -> true
+      {:held, _details} -> true
     end
   end
 
@@ -787,12 +806,15 @@ defmodule Tightbeam.SessionLane do
         |> Map.put(:current_owner_lease, turn.owner_lease)
 
       :busy ->
+        Tightbeam.MemoryGuard.turn_finished(state.session_key)
         state
 
       :none ->
+        Tightbeam.MemoryGuard.turn_finished(state.session_key)
         state
 
       {:unclaimable, reason} ->
+        Tightbeam.MemoryGuard.turn_finished(state.session_key)
         # Backstop. `Ledger.enqueue_in_txn/2` refuses to write a turn nobody can
         # claim, so reaching here means a row predates that guard or a session
         # retired between the enqueue and this claim. Either way the wait is

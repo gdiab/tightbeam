@@ -600,6 +600,9 @@ defmodule Tightbeam.Acp.AdapterTest do
         if (text === "fail after dispatch") {
           return send({ id: m.id, error: { code: -32000, message: "post-dispatch failure" } });
         }
+        if (text === "session process exits") {
+          return send({ id: m.id, error: { code: -32603, message: "Internal error: The Claude Agent process exited unexpectedly. Please start a new session." } });
+        }
         if (failMode === "malformed-config-update" && text === "malformed config update") {
           for (const configOptions of [null, { unexpected: true }]) {
             send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "config_option_update", configOptions } } });
@@ -836,6 +839,90 @@ defmodule Tightbeam.Acp.AdapterTest do
       assert reason == :closed or match?({:adapter_unavailable, _}, reason), inspect(reason)
       assert System.monotonic_time(:millisecond) - killed_at < 30_000
       assert {:acp_exit, _status} = assert_down(adapter, monitor)
+    end
+  end
+
+  describe "memory limits v1.4 R11a and the idle test" do
+    test "I1.absent / I1.unreadable / I1.timeout (R11a): a session process that died under a prompt leaves no residency; another failure keeps it" do
+      {adapter, _capture} = start_adapter(probe: false)
+      assert {:ok, sid} = Adapter.new_session(adapter, Model.new("haiku"), "/tmp", [], "guidance")
+      assert Adapter.knows_session?(adapter, sid)
+
+      assert {:error, %{"code" => -32_000}} = Adapter.prompt(adapter, sid, "fail after dispatch")
+      assert Adapter.knows_session?(adapter, sid)
+
+      assert {:error, %{"code" => -32_603}} =
+               Adapter.prompt(adapter, sid, "session process exits")
+
+      refute Adapter.knows_session?(adapter, sid)
+    end
+
+    test "a session with a pending prompt is not idle; with none it is" do
+      {adapter, _capture} = start_adapter(gate_mode: "stall-turn", probe: false)
+      assert {:ok, sid} = Adapter.new_session(adapter, Model.new("haiku"), "/tmp", [], "guidance")
+      assert Adapter.idle_session?(adapter, sid) == :idle
+      _caller = Task.async(fn -> Adapter.prompt(adapter, sid, "stall") end)
+      _request_id = s1_request_id(adapter, sid)
+      assert Adapter.idle_session?(adapter, sid) == :busy
+    end
+
+    test "K8 / K3.stale: close-if-idle refuses a session with a prompt pending, a reported subagent, and closes an idle one" do
+      {adapter, _capture} = start_adapter(gate_mode: "stall-turn", probe: false)
+      assert {:ok, sid} = Adapter.new_session(adapter, Model.new("haiku"), "/tmp", [], "guidance")
+
+      assert {:ok, other} =
+               Adapter.new_session(adapter, Model.new("haiku"), "/tmp", [], "guidance")
+
+      # A prompt the adapter took after an idle answer: the close is refused.
+      assert Adapter.idle_session?(adapter, sid) == :idle
+      _caller = Task.async(fn -> Adapter.prompt(adapter, sid, "stall") end)
+      _request_id = s1_request_id(adapter, sid)
+      assert {:error, :not_idle} = Adapter.close_if_idle(adapter, sid)
+      assert Adapter.knows_session?(adapter, sid)
+
+      # A subagent update ingested after an idle answer: refused too.
+      assert Adapter.idle_session?(adapter, other) == :idle
+
+      send(
+        adapter,
+        {:acp_notification, "session/update",
+         s1_update(other, "subagent_spawned", %{"subagentSessionId" => "child-k8"})}
+      )
+
+      assert {:error, :not_idle} = Adapter.close_if_idle(adapter, other)
+      assert Adapter.knows_session?(adapter, other)
+    end
+
+    test "K6: an idle session closes through close-if-idle and is no longer resident" do
+      {adapter, _capture} = start_adapter(probe: false)
+      assert {:ok, sid} = Adapter.new_session(adapter, Model.new("haiku"), "/tmp", [], "guidance")
+      assert :ok = Adapter.close_if_idle(adapter, sid)
+      refute Adapter.knows_session?(adapter, sid)
+      refute Adapter.resident?(adapter, sid)
+    end
+
+    test "a subagent the harness reported starting and not stopping keeps its root busy (R4, AS4)" do
+      {adapter, _capture} = start_adapter(probe: false)
+      assert {:ok, sid} = Adapter.new_session(adapter, Model.new("haiku"), "/tmp", [], "guidance")
+
+      send(
+        adapter,
+        {:acp_notification, "session/update",
+         s1_update(sid, "subagent_spawned", %{"subagentSessionId" => "child-1"})}
+      )
+
+      assert Adapter.idle_session?(adapter, sid) == :busy
+
+      send(
+        adapter,
+        {:acp_notification, "session/update",
+         s1_update(sid, "subagent_state_update", %{
+           "subagentSessionId" => "child-1",
+           "state" => "completed"
+         })}
+      )
+
+      assert Adapter.idle_session?(adapter, sid) == :idle
     end
   end
 

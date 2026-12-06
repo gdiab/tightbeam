@@ -72,6 +72,7 @@ defmodule Tightbeam.GatewayTest do
       expected ++
         ~w(kungfu-setup sentinel-demand sentinel-enable sentinel-disable sentinel-list sentinel-events sentinel-post sentinel-subscribe sentinel-subscriptions sentinel-unsubscribe)
 
+    expected = expected ++ ~w(host-memory host-memory-set)
     expected = expected ++ ~w(memento-set mementos)
     # Stage 1 S1.1: recovery enrolment is a protected act of its own.
     expected = expected ++ ~w(recovery-enroll)

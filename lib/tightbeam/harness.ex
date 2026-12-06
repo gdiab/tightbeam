@@ -151,6 +151,14 @@ defmodule Tightbeam.Harness do
   """
   @callback turn_end_report?(map()) :: boolean()
 
+  @doc """
+  The executable that starts this harness's per-session processes, given the
+  adapter launch command and environment. Harnesses served by one shared
+  process do not implement this callback.
+  """
+  @callback session_process_executable(cmd :: [String.t()], env :: [{String.t(), String.t()}]) ::
+              {:ok, %{env_name: String.t(), executable: String.t()}} | {:error, String.t()}
+
   @optional_callbacks conversation_directory: 0,
                       preflight_launch: 3,
                       check_launch: 3,
@@ -160,10 +168,18 @@ defmodule Tightbeam.Harness do
                       running_model_tuning_supported?: 0,
                       harness_exit_error?: 1,
                       turn_end_report?: 1,
+                      session_process_executable: 2,
                       submission_text_limit: 0,
                       session_load_meta: 2,
                       project_session_identity: 3,
                       verify_session_identity_hook: 2
+
+  @doc "Whether `module`'s adapter runs one process per harness session."
+  @spec session_processes?(module()) :: boolean()
+  def session_processes?(module) do
+    Code.ensure_loaded(module)
+    function_exported?(module, :session_process_executable, 2)
+  end
 
   @spec preflight_launch(module(), target(), String.t(), keyword()) :: preflight_result()
   def preflight_launch(module, target, home, opts) do

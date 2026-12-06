@@ -1310,6 +1310,20 @@ defmodule Tightbeam.AdapterCoordinator do
         if absorbed? do
           {:noreply, state}
         else
+          # Memory limits v1.1 R2a: no session process outlives its adapter,
+          # and none survives into the replacement scheduled below.
+          # If a tree cannot be shown gone, its record stays and the
+          # pre-launch backstop refuses the replacement until it is.
+          case Tightbeam.MemoryGuard.adapter_ended(key, current_launch_id(state.db, key)) do
+            :ok ->
+              :ok
+
+            {:error, reason} ->
+              Logger.error(
+                "session processes of #{key_name(key)} could not be ended: #{inspect(reason)}"
+              )
+          end
+
           case Tightbeam.HarnessProcess.settle_proven_dead(state.db, key) do
             :ok ->
               :ok
@@ -1670,6 +1684,17 @@ defmodule Tightbeam.AdapterCoordinator do
     end
   end
 
+  defp current_launch_id(db, key) do
+    name = Tightbeam.HarnessProcess.adapter_key_name(key)
+
+    case Tightbeam.HarnessProcess.latest_of_key(db, name) do
+      %{launch_id: launch_id} -> launch_id
+      nil -> nil
+    end
+  rescue
+    _ -> nil
+  end
+
   defp start_adapter_unfenced(key, entry, state, opts) do
     coordinator = self()
     generation = entry.generation
@@ -1678,6 +1703,7 @@ defmodule Tightbeam.AdapterCoordinator do
     opts =
       opts
       |> Keyword.put(:connection_generation, generation)
+      |> Keyword.put(:memory_guard_key, key)
       |> Keyword.put(:on_running_model, fn sid, report ->
         GenServer.cast(coordinator, {:running_model, key, generation, self(), sid, report})
       end)
