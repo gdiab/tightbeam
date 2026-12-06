@@ -34,6 +34,7 @@ defmodule Tightbeam.DeviceLifecycle do
   @max_outstanding 5
   @max_name_length 64
   @legacy_denial_kind "legacy_pending_device_denied"
+  @not_recorded "not recorded"
 
   @code_shape ~r/\A(?<name>.*\S)\s+(?<code>TB-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4})\z/iu
 
@@ -47,12 +48,201 @@ defmodule Tightbeam.DeviceLifecycle do
 
   ## Schema
 
-  # The stage 1 schema (S5 records, the secondary lifecycle stamp and S5.1's
-  # transactional legacy-pending denial) is integrator-owned in the 0.1.17 B2
-  # composition; Boundary B supplies it as a written schema requirement and patch.
-  # This module's domain functions read and write those records only.
+  @shape "device-lifecycle-stage1-v1-0114"
 
-  ## S5.1 install receipt
+  @migration_stamp_ddl """
+  CREATE TABLE device_lifecycle_migration (
+    id        INTEGER PRIMARY KEY CHECK (id = 0),
+    shape     TEXT NOT NULL CHECK (shape = '#{@shape}'),
+    appliedAt INTEGER NOT NULL CHECK (appliedAt >= 0)
+  )
+  """
+
+  @recovery_secrets_ddl """
+  CREATE TABLE recovery_secrets (
+    userId     TEXT PRIMARY KEY,
+    verifier   BLOB NOT NULL CHECK (length(verifier) = 32),
+    salt       BLOB NOT NULL CHECK (length(salt) = 16),
+    enrolledAt INTEGER NOT NULL CHECK (enrolledAt >= 0),
+    consumedAt INTEGER
+  )
+  """
+
+  @pairing_codes_ddl """
+  CREATE TABLE pairing_codes (
+    codeId          TEXT PRIMARY KEY CHECK (length(codeId) = 19 AND substr(codeId, 1, 3) = 'pc_'),
+    verifier        BLOB NOT NULL CHECK (length(verifier) = 32),
+    salt            BLOB NOT NULL CHECK (length(salt) = 16),
+    userId          TEXT NOT NULL,
+    issuingDeviceId TEXT,
+    recovery        INTEGER NOT NULL CHECK (recovery IN (0, 1)),
+    issuedAt        INTEGER NOT NULL CHECK (issuedAt >= 0),
+    expiresAt       INTEGER NOT NULL CHECK (expiresAt > issuedAt),
+    usedAt          INTEGER,
+    usedByDeviceId  TEXT,
+    invalidatedAt   INTEGER,
+    CHECK ((usedAt IS NULL) = (usedByDeviceId IS NULL))
+  )
+  """
+
+  @pairing_codes_outstanding_ddl """
+  CREATE INDEX pairing_codes_outstanding ON pairing_codes (expiresAt)
+    WHERE usedAt IS NULL AND invalidatedAt IS NULL
+  """
+
+  # Recoveries and root-shell actions the CLI records while the gateway is stopped;
+  # the gateway alerts each once at its next start (S1.3, S1.5 (6)).
+  @host_actions_ddl """
+  CREATE TABLE gateway_host_actions (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind      TEXT NOT NULL CHECK (kind IN ('admin-recovered', 'root-recovery-enroll', 'root-pairing-code')),
+    userId    TEXT NOT NULL,
+    codeId    TEXT,
+    account   TEXT,
+    tty       TEXT,
+    at        INTEGER NOT NULL CHECK (at >= 0),
+    alertedAt INTEGER
+  )
+  """
+
+  @tables [
+    {"recovery_secrets", @recovery_secrets_ddl},
+    {"pairing_codes", @pairing_codes_ddl},
+    {"gateway_host_actions", @host_actions_ddl}
+  ]
+
+  @indexes [{"pairing_codes_outstanding", @pairing_codes_outstanding_ddl}]
+
+  @device_columns [
+    # Delivered unless a coded pairing minted the token (S2.3): that is the only
+    # writer of 0, and it always sets the deadline.
+    {"tokenDelivered", "INTEGER", "tokenDelivered INTEGER NOT NULL DEFAULT 1"},
+    {"deliveryDeadline", "INTEGER", "deliveryDeadline INTEGER"},
+    {"tokenGeneration", "INTEGER", "tokenGeneration INTEGER NOT NULL DEFAULT 0"},
+    {"pairedCodeId", "TEXT", "pairedCodeId TEXT"}
+  ]
+
+  @doc "The stage 1 schema shape this module creates and validates."
+  def shape, do: @shape
+
+  @doc "Add the S5 records once, over any current schema, or validate them."
+  @spec ensure_schema(DB.server()) :: :ok
+  def ensure_schema(db \\ DB) do
+    case DB.migration_transaction(db, :device_lifecycle_stage1, [], [], &migrate_in_txn/1) do
+      {:ok, :ok} -> :ok
+      {:error, error} -> raise error
+    end
+  end
+
+  defp migrate_in_txn(txn) do
+    case Txn.q(
+           txn,
+           "SELECT sql FROM sqlite_master WHERE type='table' AND name='device_lifecycle_migration'"
+         ) do
+      [] ->
+        Enum.each(@device_columns, fn {column, _type, definition} ->
+          if column_info(txn, column),
+            do: shape_error("incompatible_device_lifecycle_unstamped_column: #{column}")
+
+          :ok = Txn.exec(txn, "ALTER TABLE devices ADD COLUMN #{definition}")
+        end)
+
+        # S5: every token that exists at installation is delivered (the default).
+
+        Enum.each(@tables ++ @indexes, fn {name, ddl} ->
+          if Txn.q(txn, "SELECT 1 FROM sqlite_master WHERE name = ?1", [name]) != [],
+            do: shape_error("incompatible_device_lifecycle_unstamped_object: #{name}")
+
+          :ok = Txn.exec(txn, ddl)
+        end)
+
+        :ok = Txn.exec(txn, @migration_stamp_ddl)
+
+        Txn.q(
+          txn,
+          "INSERT INTO device_lifecycle_migration (id, shape, appliedAt) VALUES (0, ?1, ?2)",
+          [@shape, now()]
+        )
+
+        deny_legacy_pending_in_txn(txn)
+        validate!(txn)
+
+      [[sql]] ->
+        unless normalize(sql) == normalize(@migration_stamp_ddl),
+          do: shape_error("incompatible_device_lifecycle_migration_ddl")
+
+        case Txn.q(txn, "SELECT id, shape FROM device_lifecycle_migration") do
+          [[0, @shape]] -> validate!(txn)
+          rows -> shape_error("incompatible_device_lifecycle_stamp: #{inspect(rows)}")
+        end
+    end
+  end
+
+  defp validate!(txn) do
+    Enum.each(@device_columns, fn {column, type, _} ->
+      case column_info(txn, column) do
+        [_cid, ^column, ^type | _] -> :ok
+        other -> shape_error("incompatible_device_lifecycle_column: #{column} #{inspect(other)}")
+      end
+    end)
+
+    Enum.each(@tables ++ @indexes, fn {name, ddl} ->
+      case Txn.q(txn, "SELECT sql FROM sqlite_master WHERE name = ?1", [name]) do
+        [[sql]] ->
+          unless normalize(sql) == normalize(ddl),
+            do: shape_error("incompatible_device_lifecycle_object: #{name}")
+
+        rows ->
+          shape_error("incompatible_device_lifecycle_object: #{name} #{inspect(rows)}")
+      end
+    end)
+
+    :ok
+  end
+
+  # S5.1: in the migration's own transaction, every device still `pending` is denied
+  # by the same statement that reads it, with one denial record each. The gateway
+  # recorded no network origin for these rows, so none is inferred; platform and
+  # model are the client's own claims and are kept apart, labelled as such. No alert.
+  defp deny_legacy_pending_in_txn(txn) do
+    denied_at = now()
+
+    txn
+    |> Txn.q("""
+    UPDATE devices SET status = 'denied', token = NULL WHERE status = 'pending'
+    RETURNING deviceId, userId, claimedName, platform, model, createdAt
+    """)
+    |> Enum.each(fn [device_id, user_id, claimed_name, platform, model, created_at] ->
+      Txn.q(
+        txn,
+        """
+        INSERT INTO device_versions (deviceId, rowVersion) VALUES (?1, ?2)
+        ON CONFLICT(deviceId) DO UPDATE
+        SET rowVersion = MAX(excluded.rowVersion, device_versions.rowVersion + 1)
+        """,
+        [device_id, denied_at]
+      )
+
+      EventLog.lifecycle_in_txn(
+        txn,
+        @legacy_denial_kind,
+        device_id,
+        JSON.encode!(%{
+          deviceId: device_id,
+          userId: user_id,
+          claimedName: claimed_name,
+          networkOrigin: @not_recorded,
+          clientReported: %{platform: reported(platform), model: reported(model)},
+          createdAt: created_at,
+          deniedAt: denied_at,
+          actor: "stage1-migration"
+        })
+      )
+    end)
+  end
+
+  defp reported(value) when is_binary(value) and value != "", do: value
+  defp reported(_value), do: @not_recorded
 
   @doc """
   S5.1's install receipt: every legacy pending device the migration denied, generated
@@ -123,6 +313,19 @@ defmodule Tightbeam.DeviceLifecycle do
   end
 
   defp iso_seconds(other), do: inspect(other)
+
+  defp column_info(txn, column),
+    do: Enum.find(Txn.q(txn, "PRAGMA table_info(devices)"), &(Enum.at(&1, 1) == column))
+
+  defp normalize(sql),
+    do:
+      sql
+      |> String.replace("\"", "")
+      |> String.replace(~r/\s+/, " ")
+      |> String.trim()
+      |> String.trim_trailing(";")
+
+  defp shape_error(message), do: raise(Tightbeam.Schema.ShapeError, message: message)
 
   ## Codes and secrets
 

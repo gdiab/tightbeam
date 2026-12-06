@@ -2151,6 +2151,7 @@ defmodule Tightbeam.Schema do
     :ok = upgrade_session_identity(db)
     :ok = upgrade_closed_assignment_reconciliation(db)
     :ok = upgrade_artifact_process_attribution(db)
+    :ok = Tightbeam.GrantAuth.ensure_schema(db)
     :ok = upgrade_retirement_parent_moves(db)
     :ok = Tightbeam.Retirements.ensure_schema(db)
     :ok = upgrade_retirement_cancellation(db)
@@ -2160,6 +2161,7 @@ defmodule Tightbeam.Schema do
     :ok = Tightbeam.Projection.ensure_submitter_column(db)
     :ok = Tightbeam.Org.ensure_running_model_columns(db)
     :ok = Tightbeam.RecordEvents.ensure_schema(db)
+    :ok = Tightbeam.DeviceLifecycle.ensure_schema(db)
     :ok = Tightbeam.HolderProd.ensure_schema(db)
     # This table rebuild follows all predecessor migrations so a refusal above
     # leaves the older database and its indexes untouched.

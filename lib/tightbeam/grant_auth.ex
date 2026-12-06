@@ -35,6 +35,51 @@ defmodule Tightbeam.GrantAuth do
 
   @protected_verbs ~w(approve-device add-user promote-user remove-user register-host revoke-device deny-device recovery-enroll)
 
+  @shape "user-authenticated-grants-v1-0114"
+
+  @migration_stamp_ddl """
+  CREATE TABLE grant_auth_migration (
+    id        INTEGER PRIMARY KEY CHECK (id = 0),
+    shape     TEXT NOT NULL CHECK (shape = '#{@shape}'),
+    appliedAt INTEGER NOT NULL CHECK (appliedAt >= 0)
+  )
+  """
+
+  # The ruling route marker. A side table, so no existing decision request row is
+  # touched (C16) and its row guards stay as they are.
+  @ruling_routes_ddl """
+  CREATE TABLE decision_request_ruling_routes (
+    requestId    TEXT PRIMARY KEY,
+    route        TEXT NOT NULL CHECK (route IN ('device','delegated-unverified')),
+    authClass    TEXT NOT NULL CHECK (authClass IN ('device','org','session','none')),
+    authDeviceId TEXT,
+    recordedAt   INTEGER NOT NULL CHECK (recordedAt >= 0),
+    CHECK ((authClass = 'device') = (authDeviceId IS NOT NULL))
+  )
+  """
+
+  # The gateway's last observation of the unfreeze file (C6a transitions).
+  @freeze_observation_ddl """
+  CREATE TABLE pairing_freeze_observation (
+    id         INTEGER PRIMARY KEY CHECK (id = 0),
+    state      TEXT NOT NULL CHECK (state IN ('frozen','lifted')),
+    observedAt INTEGER NOT NULL CHECK (observedAt >= 0),
+    fileMtime  INTEGER
+  )
+  """
+
+  @tables [
+    {"decision_request_ruling_routes", @ruling_routes_ddl},
+    {"pairing_freeze_observation", @freeze_observation_ddl}
+  ]
+
+  @columns [
+    {"events", "authClass", "TEXT", "authClass TEXT"},
+    {"events", "authDeviceId", "TEXT", "authDeviceId TEXT"},
+    {"events", "pairingFreeze", "TEXT", "pairingFreeze TEXT"},
+    {"devices", "tokenCollected", "INTEGER", "tokenCollected INTEGER NOT NULL DEFAULT 0"}
+  ]
+
   @type auth_class :: String.t()
 
   @doc "The seven verbs only an admin-paired device may perform (C2)."
@@ -325,10 +370,99 @@ defmodule Tightbeam.GrantAuth do
 
   ## Schema
 
-  # The C17 fields (events.authClass/authDeviceId/pairingFreeze, devices.tokenCollected,
-  # decision_request_ruling_routes, pairing_freeze_observation and the grant_auth_migration
-  # stamp) are integrator-owned in the 0.1.17 B2 composition; Boundary B supplies them
-  # as a written schema requirement and patch. This module reads and writes them only.
+  @doc "Add the C17 fields once, over any current schema, or validate them."
+  @spec ensure_schema(DB.server()) :: :ok
+  def ensure_schema(db \\ DB) do
+    case DB.migration_transaction(db, :user_authenticated_grants, [], [], &migrate_in_txn/1) do
+      {:ok, :ok} -> :ok
+      {:error, error} -> raise error
+    end
+  end
+
+  defp migrate_in_txn(%Txn{} = txn) do
+    case Txn.q(
+           txn,
+           "SELECT sql FROM sqlite_master WHERE type='table' AND name='grant_auth_migration'"
+         ) do
+      [] ->
+        apply_in_txn(txn)
+
+      [[sql]] ->
+        unless normalize(sql) == normalize(@migration_stamp_ddl),
+          do: shape_error("incompatible_grant_auth_migration_ddl: #{inspect(sql)}")
+
+        case Txn.q(txn, "SELECT id, shape, appliedAt FROM grant_auth_migration") do
+          [[0, @shape, applied_at]] when is_integer(applied_at) -> validate_in_txn!(txn)
+          rows -> shape_error("incompatible_grant_auth_migration_stamp: #{inspect(rows)}")
+        end
+    end
+  end
+
+  defp apply_in_txn(txn) do
+    Enum.each(@columns, fn {table, column, _type, definition} ->
+      if column_info(txn, table, column) != nil,
+        do: shape_error("incompatible_grant_auth_unstamped_column: #{table}.#{column}")
+
+      :ok = Txn.exec(txn, "ALTER TABLE #{table} ADD COLUMN #{definition}")
+    end)
+
+    # C6a: every token that exists at installation counts as collected.
+    Txn.q(txn, "UPDATE devices SET tokenCollected = 1 WHERE token IS NOT NULL")
+
+    Enum.each(@tables, fn {name, ddl} ->
+      if Txn.q(txn, "SELECT 1 FROM sqlite_master WHERE name = ?1", [name]) != [],
+        do: shape_error("incompatible_grant_auth_unstamped_table: #{name}")
+
+      :ok = Txn.exec(txn, ddl)
+    end)
+
+    :ok = Txn.exec(txn, @migration_stamp_ddl)
+
+    Txn.q(txn, "INSERT INTO grant_auth_migration (id, shape, appliedAt) VALUES (0, ?1, ?2)", [
+      @shape,
+      now()
+    ])
+
+    validate_in_txn!(txn)
+  end
+
+  defp validate_in_txn!(txn) do
+    Enum.each(@columns, fn {table, column, type, _definition} ->
+      case column_info(txn, table, column) do
+        [_cid, ^column, ^type | _] ->
+          :ok
+
+        other ->
+          shape_error("incompatible_grant_auth_column: #{table}.#{column} #{inspect(other)}")
+      end
+    end)
+
+    Enum.each(@tables, fn {name, ddl} ->
+      case Txn.q(txn, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1", [name]) do
+        [[sql]] ->
+          unless normalize(sql) == normalize(ddl),
+            do: shape_error("incompatible_grant_auth_table: #{name}")
+
+        rows ->
+          shape_error("incompatible_grant_auth_table: #{name} #{inspect(rows)}")
+      end
+    end)
+
+    :ok
+  end
+
+  defp column_info(txn, table, column),
+    do: Enum.find(Txn.q(txn, "PRAGMA table_info(#{table})"), &(Enum.at(&1, 1) == column))
+
+  defp normalize(sql),
+    do:
+      sql
+      |> String.replace("\"", "")
+      |> String.replace(~r/\s+/, " ")
+      |> String.trim()
+      |> String.trim_trailing(";")
+
+  defp shape_error(message), do: raise(Tightbeam.Schema.ShapeError, message: message)
 
   defp now, do: System.system_time(:millisecond)
 end
