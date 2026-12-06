@@ -1442,7 +1442,7 @@ defmodule Tightbeam.CompletionHandoffLightRailTest do
     assert turn_count(ctx.db, successor.wake_id) == 0
   end
 
-  test "without elected rails a terminal command commits quietly and is never replayed", ctx do
+  test "without an elected terminal action completion refuses instead of committing quietly", ctx do
     item = create_work_item(ctx, "quiet terminal")
 
     child =
@@ -1455,21 +1455,30 @@ defmodule Tightbeam.CompletionHandoffLightRailTest do
       )
 
     Rules.load!(Path.join(ctx.law, "empty"), Map.keys(ctx.handlers))
+    before = completion_admission_snapshot(ctx.db)
 
-    assert %{assignment: %{state: "closed"}} =
+    assert %{code: "terminal_notification_missing_action"} =
              handle(ctx, "attest", attest_call({:session, "holder"}, child.id, "completion"))
 
+    assert completion_admission_snapshot(ctx.db) == before
     assert terminal_notices(ctx.db) == []
     Rules.load!(ctx.law, Map.keys(ctx.handlers))
-    assert :ok = Tightbeam.RowReactions.recover(ctx.db)
 
-    assert {:ok, {:ok, nil}} =
+    assert %{assignment: %{state: "closed"}, attest: %{id: source_token}} =
+             handle(ctx, "attest", attest_call({:session, "holder"}, child.id, "completion"))
+
+    assert [notice] = terminal_notices(ctx.db)
+    assert notice.prompt =~ ~s(source_token="#{source_token}")
+
+    accepted = completion_admission_snapshot(ctx.db)
+
+    assert {:ok, {:ok, ^notice}} =
              DB.transaction(
                ctx.db,
                &Wakes.admit_terminal_notification_in_txn(&1, child.id)
              )
 
-    assert terminal_notices(ctx.db) == []
+    assert completion_admission_snapshot(ctx.db) == accepted
   end
 
   test "removing a rail withdraws pending output and restoring it cannot replay delivery", ctx do
@@ -2355,6 +2364,15 @@ defmodule Tightbeam.CompletionHandoffLightRailTest do
       )
 
     Enum.map(rows, fn [wake_id] -> Wakes.get(db, wake_id) end)
+  end
+
+  defp completion_admission_snapshot(db) do
+    for table <-
+          ~w(assignments attests row_reaction_events row_reaction_actions wakes condition_facts events),
+        into: %{} do
+      {:ok, rows} = DB.query(db, "SELECT * FROM #{table} ORDER BY rowid")
+      {table, rows}
+    end
   end
 
   defp set_due_now(db, wake_id) do

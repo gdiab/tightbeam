@@ -1636,6 +1636,52 @@ defmodule Tightbeam.AssignmentsTest do
 
     for kind <- ["completion"] do
       @delivery_kind kind
+      test "#{kind} sends one source-linked batch turn to an idle opener and replay stays coalesced",
+           ctx do
+        {assignment, wake, _personal} = terminal_delivery_fixture(ctx, @delivery_kind)
+        assert %{kind: "assignment-landed", scope: assignment_id} =
+                 ConditionFacts.latest(ctx.db, "assignment-landed", assignment.id)
+
+        assert assignment_id == assignment.id
+
+        before_replay = terminal_notice_snapshot(ctx.db)
+        assert {:ok, {:ok, ^wake}} = admit_terminal_notice(ctx.db, assignment.id)
+        assert terminal_notice_snapshot(ctx.db) == before_replay
+
+        scheduler = terminal_notice_scheduler(ctx.db)
+        assert :ok = Wakes.fire_due(scheduler)
+
+        assert [
+                 %{
+                   member_state: "included",
+                   batch_state: "delivered",
+                   delivery_wake_id: carrier_id
+                 }
+               ] = NoticeBatcher.source_refs(ctx.db, wake.wake_id)
+
+        assert is_binary(carrier_id)
+        assert Wakes.get(ctx.db, wake.wake_id).state == "fired"
+        assert [[seq, "notice-parent", "queued", ^carrier_id]] =
+                 source_delivery_turns(ctx.db, wake.wake_id)
+
+        assert {:ok, %{seq: ^seq, wake_id: ^carrier_id}} =
+                 Ledger.claim_next(ctx.db, "notice-parent", "terminal-stage-outcome")
+
+        assert {:ok, [[1]]} =
+                 DB.query(
+                   ctx.db,
+                   "SELECT COUNT(*) FROM turns WHERE wakeId=?1 AND status='running' AND startedAt IS NOT NULL",
+                   [carrier_id]
+                 )
+
+        assert {:ok, [[1]]} =
+                 DB.query(
+                   ctx.db,
+                   "SELECT COUNT(*) FROM row_reaction_actions WHERE family='terminal-handoff' AND slot='handoff' AND json_extract(result,'$.wake_id')=?1",
+                   [wake.wake_id]
+                 )
+      end
+
       test "#{kind} waits for a busy parent and delivers as ordinary batch work", ctx do
         {assignment, wake, _personal} = terminal_delivery_fixture(ctx, @delivery_kind)
         assert wake.obligation_ref == "terminal-child-owner-notification:" <> assignment.id

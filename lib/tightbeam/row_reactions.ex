@@ -162,23 +162,72 @@ defmodule Tightbeam.RowReactions do
           |> Enum.flat_map(fn [id] -> Store.actions(txn, event["org"], id) end)
       end
 
-    case Enum.find(actions, &get_in(&1, ["result", "wake_id"])) do
-      nil ->
-        {:ok, nil}
+    actions
+    |> Enum.filter(&terminal_handoff_action?/1)
+    |> terminal_handoff_result(txn, event)
+  end
 
-      action ->
-        {recorded, _} = Store.event(txn, event["org"], action["plan"]["source_event_id"])
+  defp terminal_handoff_action?(action) do
+    action["plan"]["family"] == "terminal-handoff" and
+      action["plan"]["slot"] == "handoff"
+  end
 
-        if recorded["terminal"] == event["terminal"] do
-          Notice.replay_in_txn(txn, action)
-        else
-          {:error,
-           %{
-             code: "terminal_notification_conflict",
-             message: "terminal source differs from its captured occurrence"
-           }}
-        end
+  defp terminal_handoff_result([], _txn, _event) do
+    {:error,
+     %{
+       code: "terminal_notification_missing_action",
+       message: "eligible terminal event has no durable terminal handoff action"
+     }}
+  end
+
+  defp terminal_handoff_result([action], txn, event) do
+    {recorded, _} = Store.event(txn, event["org"], action["plan"]["source_event_id"])
+
+    if recorded["terminal"] == event["terminal"] do
+      terminal_handoff_action_result(txn, action)
+    else
+      {:error,
+       %{
+         code: "terminal_notification_conflict",
+         message: "terminal source differs from its captured occurrence"
+       }}
     end
+  end
+
+  defp terminal_handoff_result(_actions, _txn, _event) do
+    {:error,
+     %{
+       code: "terminal_notification_conflict",
+       message: "terminal event has multiple durable terminal handoff actions"
+     }}
+  end
+
+  defp terminal_handoff_action_result(txn, %{"result" => %{"wake_id" => id}} = action)
+       when is_binary(id),
+       do: Notice.replay_in_txn(txn, action)
+
+  defp terminal_handoff_action_result(_txn, %{"status" => "held"}) do
+    {:error,
+     %{
+       code: "terminal_notification_unavailable",
+       message: "terminal handoff action is durably held and has no notice output"
+     }}
+  end
+
+  defp terminal_handoff_action_result(_txn, %{"status" => "canceled"}) do
+    {:error,
+     %{
+       code: "terminal_notification_ineligible",
+       message: "terminal handoff action was durably canceled without a notice output"
+     }}
+  end
+
+  defp terminal_handoff_action_result(_txn, _action) do
+    {:error,
+     %{
+       code: "terminal_notification_missing_action",
+       message: "terminal handoff action has no durable notice output"
+     }}
   end
 
   # Delivery is the committed source-to-turn relation, including members of a
