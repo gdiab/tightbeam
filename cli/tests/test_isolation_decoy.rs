@@ -237,7 +237,11 @@ fn t7_constructor_aborts_on_a_marker_without_its_file() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.status.code(), Some(101), "the constructor aborts: {text}");
+    assert_eq!(
+        output.status.code(),
+        Some(101),
+        "the constructor aborts: {text}"
+    );
     assert!(
         text.contains("has no .tightbeam-test-sandbox marker"),
         "the refusal names the missing marker: {text}"

@@ -1,6 +1,6 @@
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -283,7 +283,10 @@ const REEXEC_PROTOCOLS: &[(&str, &[&str])] = &[
     ),
     (
         "ceremonies::tests::an_inherited_sigchld_ignore_keeps_timeout_group_identity_reserved",
-        &["TIGHTBEAM_SIGCHLD_CEREMONY_INNER", "TIGHTBEAM_SIGCHLD_CEREMONY_DIR"],
+        &[
+            "TIGHTBEAM_SIGCHLD_CEREMONY_INNER",
+            "TIGHTBEAM_SIGCHLD_CEREMONY_DIR",
+        ],
     ),
 ];
 
@@ -422,23 +425,22 @@ pub fn command_in(program: impl AsRef<OsStr>, dir: &Path) -> Command {
 #[allow(dead_code)]
 pub fn reexec(exact_test: &str, controls: &[(&str, &OsStr)]) -> Command {
     let root = guard();
-    let Some((protocol, allowed)) = REEXEC_PROTOCOLS
-        .iter()
-        .find(|(name, _)| {
-            if name.ends_with("::") {
-                exact_test.starts_with(name)
-            } else {
-                exact_test == *name
-            }
-        })
-    else {
+    let Some((protocol, allowed)) = REEXEC_PROTOCOLS.iter().find(|(name, _)| {
+        if name.ends_with("::") {
+            exact_test.starts_with(name)
+        } else {
+            exact_test == *name
+        }
+    }) else {
         panic!("{exact_test} is not an established re-exec protocol (wi_34a7be66 erratum 2 C10)");
     };
     for (name, _) in controls {
-        let declared = allowed.iter().any(|allowed| match allowed.strip_suffix('*') {
-            Some(prefix) => name.starts_with(prefix),
-            None => name == allowed,
-        });
+        let declared = allowed
+            .iter()
+            .any(|allowed| match allowed.strip_suffix('*') {
+                Some(prefix) => name.starts_with(prefix),
+                None => name == allowed,
+            });
         if !declared {
             panic!("{name} is not a declared control of the re-exec protocol {protocol}");
         }

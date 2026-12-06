@@ -1,5 +1,7 @@
+#[path = "support/test_isolation.rs"]
+mod test_isolation;
+
 use std::fs;
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
@@ -14,7 +16,7 @@ fn probe_is_silent_and_read_only_for_disabled_pending_and_completed_installs() {
     ));
     fs::create_dir(&base).unwrap();
     let probe = |flag: &str, pending| {
-        let output = Command::new(env!("CARGO_BIN_EXE_tightbeam"))
+        let output = test_isolation::command(env!("CARGO_BIN_EXE_tightbeam"))
             .args(["onboard", "--first-run", "--check"])
             .env("TIGHTBEAM_BASE_DIR", &base)
             .env("TIGHTBEAM_FIRST_RUN_ONBOARDING", flag)

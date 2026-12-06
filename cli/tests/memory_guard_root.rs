@@ -5,12 +5,15 @@
 //! child process is touched.
 #![cfg(target_os = "linux")]
 
+#[path = "support/test_isolation.rs"]
+mod test_isolation;
+
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 struct Base(PathBuf);
 
@@ -47,7 +50,7 @@ fn run_with(
     stdin: &str,
     env: &[(&str, &Path)],
 ) -> std::process::Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tightbeam"));
+    let mut cmd = test_isolation::command(env!("CARGO_BIN_EXE_tightbeam"));
     cmd.envs(env.iter().map(|(name, value)| (*name, *value)));
     cmd.args([command, "--base", base.to_str().unwrap(), id])
         .stdin(Stdio::piped())
@@ -102,7 +105,7 @@ fn t31_1_without_root_nothing_happens() {
 #[test]
 fn n4_t31_2_recovery_kills_the_named_tree_and_records_the_kill_time_never_a_reused_pid() {
     let mut leader = unsafe {
-        Command::new("sleep")
+        test_isolation::command("sleep")
             .arg("300")
             .pre_exec(|| {
                 libc::setsid();
@@ -111,7 +114,7 @@ fn n4_t31_2_recovery_kills_the_named_tree_and_records_the_kill_time_never_a_reus
             .spawn()
             .unwrap()
     };
-    let mut other = Command::new("sleep").arg("300").spawn().unwrap();
+    let mut other = test_isolation::command("sleep").arg("300").spawn().unwrap();
     let trees = serde_json::json!([
         {"launchId": "sl-1", "pid": leader.id(), "start": start_of(leader.id()), "unit": null},
         // A recorded start that is not this process's: a reused pid is not ours.
@@ -221,7 +224,7 @@ fn n6_timeout_t31_5_the_statement_is_printed_first_and_only_the_typed_episode_id
 fn n6_unreadable_a_statement_that_cannot_be_printed_writes_nothing() {
     let failed = serde_json::json!({"outcome": "failed", "survivors": []});
     let base = base("noprint", custody("ep_7", serde_json::json!([]), failed));
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tightbeam"))
+    let mut child = test_isolation::command(env!("CARGO_BIN_EXE_tightbeam"))
         .args([
             "memory-guard-override",
             "--base",
@@ -247,7 +250,7 @@ fn n6_unreadable_a_statement_that_cannot_be_printed_writes_nothing() {
 
 fn setsid_sleep() -> std::process::Child {
     unsafe {
-        Command::new("sleep")
+        test_isolation::command("sleep")
             .arg("300")
             .pre_exec(|| {
                 libc::setsid();

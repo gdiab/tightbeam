@@ -4335,7 +4335,10 @@ mod tests {
                 (MARKER, marker.as_os_str()),
                 (STAGING, staging.as_os_str()),
                 (CANCEL, cancel.as_os_str()),
-                ("TIGHTBEAM_MACHINE", std::ffi::OsStr::new("signal-fixture-host")),
+                (
+                    "TIGHTBEAM_MACHINE",
+                    std::ffi::OsStr::new("signal-fixture-host"),
+                ),
             ],
         );
         inner

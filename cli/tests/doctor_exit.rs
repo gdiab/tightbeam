@@ -149,7 +149,7 @@ fn doctor_reports_ps_enumeration_timeout_as_structured_data_and_fails() {
     executable(&path.join("ps"), "#!/bin/sh\nexec /bin/sleep 30\n");
     bank_captured_hollow_anthropic(&base_dir);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tightbeam"))
+    let output = test_isolation::command(env!("CARGO_BIN_EXE_tightbeam"))
         .args(["doctor", "--json", "--base-dir", base_dir.to_str().unwrap()])
         .env("PATH", &path)
         .output()

@@ -11,10 +11,13 @@
 //! variant; a step that forgot to `setsid` cannot be ended by `harness-group`.
 #![cfg(target_os = "linux")]
 
+#[path = "support/test_isolation.rs"]
+mod test_isolation;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 struct Fixture {
@@ -29,7 +32,9 @@ impl Drop for Fixture {
         let _ = self.adapter.wait();
         for name in ["session.pid", "tool.pid", "adapter.pid"] {
             if let Ok(pid) = fs::read_to_string(self.dir.join(name)) {
-                let _ = Command::new("kill").args(["-KILL", pid.trim()]).status();
+                let _ = test_isolation::command("kill")
+                    .args(["-KILL", pid.trim()])
+                    .status();
             }
         }
         let _ = fs::remove_dir_all(&self.dir);
@@ -116,7 +121,7 @@ fn start(name: &str, raise: i64, mode: &str) -> Fixture {
 
     let gateway_value = own_oom() + raise;
     let identity = dir.join("adapter.identity");
-    let adapter = Command::new("sh")
+    let adapter = test_isolation::command("sh")
         .arg("-c")
         .arg(format!(
             "echo {gateway_value} > /proc/self/oom_score_adj && exec {binary} harness-exec {} adapter-launch-1 -- {}",
@@ -237,7 +242,7 @@ fn the_recorded_identity_ends_the_whole_session_tree_and_only_it() {
     assert_eq!(fields[0], fields[1]);
 
     // The same invocation HarnessProcess.kill_session_tree/2 makes.
-    let status = Command::new(env!("CARGO_BIN_EXE_tightbeam"))
+    let status = test_isolation::command(env!("CARGO_BIN_EXE_tightbeam"))
         .args([
             "harness-group",
             &fields[1],
@@ -272,7 +277,7 @@ fn mode_off_launches_the_harness_untouched() {
 /// Run the step by hand for `sid` against `guard_dir`, with `/bin/echo` as
 /// the harness, and with extra environment.
 fn run_step(guard_dir: &Path, sid: &str, env: &[(&str, &str)]) -> std::process::Output {
-    let mut command = Command::new(guard_dir.join("bin/tightbeam-session-exec"));
+    let mut command = test_isolation::command(guard_dir.join("bin/tightbeam-session-exec"));
     command
         .arg(format!("--session-id={sid}"))
         .env("TIGHTBEAM_SESSION_EXEC_TARGET", "/bin/echo")
@@ -464,7 +469,7 @@ fn b1_absent_a_session_process_without_the_guard_directory_or_a_valid_id_never_s
     let fixture = start("noguarddir", 0, "watched");
     let step = fixture.guard_dir.join("bin/tightbeam-session-exec");
     let run = |args: &[&str], dir: Option<&Path>| {
-        let mut command = Command::new(&step);
+        let mut command = test_isolation::command(&step);
         command
             .args(args)
             .env("TIGHTBEAM_SESSION_EXEC_TARGET", "/bin/echo")

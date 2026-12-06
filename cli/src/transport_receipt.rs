@@ -291,7 +291,7 @@ mod tests {
             )
             .arg("--nocapture")
             .spawn()
-                .unwrap()
+            .unwrap()
         }
 
         fn finish(child: &mut std::process::Child) {

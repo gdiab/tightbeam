@@ -1,10 +1,13 @@
 #![cfg(unix)]
 
+#[path = "support/test_isolation.rs"]
+mod test_isolation;
+
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
@@ -45,7 +48,7 @@ fn setup_declines_and_dry_run_leave_the_plan_unapplied() {
         (vec!["--mode", "quick", "--dry-run"], "", false),
         (vec![], "quick\nno\n", true),
     ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_tightbeam"))
+        let mut child = test_isolation::command(env!("CARGO_BIN_EXE_tightbeam"))
             .arg("setup")
             .args(arguments)
             .env("HOME", &temporary)
