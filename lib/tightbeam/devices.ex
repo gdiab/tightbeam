@@ -17,7 +17,8 @@ defmodule Tightbeam.Devices do
     DB,
     GrantAuth,
     StateResources,
-    TerminalCredentialFailure
+    TerminalCredentialFailure,
+    UserAdmin
   }
 
   alias Tightbeam.DB.Txn
@@ -31,24 +32,39 @@ defmodule Tightbeam.Devices do
   # `*_with_firehose` writers and pairing.
   @test_fixtures Application.compile_env(:tightbeam, :test_fixtures, false)
 
-  @typedoc "A device row; `is_admin` is derived from the owning user via JOIN."
+  @typedoc """
+  A device row; `is_admin` is derived from the owning user via JOIN, and a
+  removed user confers none. `user_removed` says the owning user is removed.
+  """
   @type device :: %{
           device_id: String.t(),
           user_id: String.t(),
           claimed_name: String.t(),
           status: String.t(),
           is_admin: boolean(),
+          user_removed: boolean(),
           token: String.t() | nil,
           platform: String.t() | nil,
           model: String.t() | nil,
           created_at: integer()
         }
 
-  @type user :: %{user_id: String.t(), is_admin: boolean(), created_at: integer()}
+  @typedoc """
+  A user row. `is_admin` is effective admin standing: the stored bit and not
+  removed. `stored_admin` is the stored bit itself.
+  """
+  @type user :: %{
+          user_id: String.t(),
+          is_admin: boolean(),
+          stored_admin: boolean(),
+          created_at: integer(),
+          removed_at: integer() | nil,
+          removed_by: String.t() | nil
+        }
 
   @typedoc "Pairing outcome — mirrors the TS PairOutcome union."
   @type pair_outcome ::
-          {:paired, device()} | {:pending, device()} | :denied
+          {:paired, device()} | {:pending, device()} | :denied | {:refused, String.t()}
 
   @ddl """
   CREATE TABLE IF NOT EXISTS users (
@@ -74,6 +90,8 @@ defmodule Tightbeam.Devices do
   );
   """
 
+  @user_columns "userId, isAdmin, createdAt, removedAt, removedBy"
+
   @spec ensure_schema(db()) :: :ok | {:error, term()}
   def ensure_schema(db \\ Tightbeam.DB) do
     with :ok <- DB.execute(db, @ddl), do: AdminProjection.ensure_storage(db)
@@ -91,13 +109,19 @@ defmodule Tightbeam.Devices do
   def pair(db \\ Tightbeam.DB, input, opts \\ []),
     do: Tightbeam.DeviceLifecycle.pair(db, input, opts)
 
-  @doc "Device by bearer token — ONLY if allowlisted (revoked/pending tokens never resolve)."
+  @doc """
+  Device by bearer token — ONLY if allowlisted and its user is not removed
+  (revoked/pending tokens and removed users' tokens never resolve).
+  """
   @spec by_token(db(), String.t()) :: device() | nil
   def by_token(db \\ Tightbeam.DB, token) do
     {:ok, rows} =
-      DB.query(db, select_device_sql() <> " WHERE d.token = ?1 AND d.status = 'allowlisted'", [
-        token
-      ])
+      DB.query(
+        db,
+        select_device_sql() <>
+          " WHERE d.token = ?1 AND d.status = 'allowlisted' AND u.removedAt IS NULL",
+        [token]
+      )
 
     one_device_or_nil(rows)
   end
@@ -113,12 +137,17 @@ defmodule Tightbeam.Devices do
     @doc """
     Approve a pending device: status → allowlisted, mint a fresh token, and
     attach to the claimed user (or the explicit override `user_id`, creating it
-    non-admin if new). Raises on unknown device.
+    non-admin if new). Raises on unknown device, and on a removed user.
     """
     @spec approve(db(), String.t(), String.t() | nil) :: device()
     def approve(db \\ Tightbeam.DB, device_id, user_id \\ nil) do
       transaction!(db, fn txn ->
-        must_get(txn, device_id)
+        device = must_get(txn, device_id)
+        target = user_id || device.user_id
+
+        if UserAdmin.removed_in_txn?(txn, target),
+          do: raise(ArgumentError, "user_removed: #{target}")
+
         if user_id, do: ensure_user(txn, user_id)
 
         Txn.q(
@@ -218,11 +247,10 @@ defmodule Tightbeam.Devices do
     end
   end
 
-  @doc "User row by id, or nil."
+  @doc "User row by id, or nil. `is_admin` is effective: a removed user confers none."
   @spec user(db(), String.t()) :: user() | nil
   def user(db \\ Tightbeam.DB, user_id) do
-    {:ok, rows} =
-      DB.query(db, "SELECT userId, isAdmin, createdAt FROM users WHERE userId = ?1", [user_id])
+    {:ok, rows} = DB.query(db, "SELECT #{@user_columns} FROM users WHERE userId = ?1", [user_id])
 
     case rows do
       [row] -> to_user(row)
@@ -245,6 +273,8 @@ defmodule Tightbeam.Devices do
   end
 
   @doc false
+  # A removed user's id is not reusable: it returns the `user_removed`
+  # refusal map and writes nothing.
   def add_user_with_firehose(db, user_id, is_admin, call) do
     transaction!(db, fn txn ->
       authorized = GrantAuth.authorize_in_txn(txn, call)
@@ -252,6 +282,9 @@ defmodule Tightbeam.Devices do
       cond do
         authorized != :ok ->
           authorized
+
+        UserAdmin.removed_in_txn?(txn, user_id) ->
+          UserAdmin.removed_refusal(user_id)
 
         Txn.q(txn, "SELECT 1 FROM users WHERE userId = ?1", [user_id]) != [] ->
           %{code: "user_exists", message: "user already exists: #{user_id}"}
@@ -281,6 +314,8 @@ defmodule Tightbeam.Devices do
     do: promote_user_with_firehose(db, user_id, true, call)
 
   @doc false
+  # A removed user cannot be promoted or demoted: it returns the
+  # `user_removed` refusal map and writes nothing.
   def promote_user_with_firehose(db, user_id, is_admin, call) do
     transaction!(db, fn txn ->
       with :ok <- GrantAuth.authorize_in_txn(txn, call) do
@@ -294,7 +329,10 @@ defmodule Tightbeam.Devices do
     desired = !!is_admin
 
     cond do
-      user.is_admin == desired ->
+      not is_nil(user.removed_at) ->
+        UserAdmin.removed_refusal(user_id)
+
+      user.stored_admin == desired ->
         :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
         Publisher.maybe_observed_accepted_in_txn(txn, call)
         %{user: StateResources.query_user(txn, user_id), changed: false}
@@ -356,7 +394,7 @@ defmodule Tightbeam.Devices do
   defp select_device_sql do
     """
     SELECT d.deviceId, d.userId, d.claimedName, d.status, d.token, d.platform,
-           d.model, d.createdAt, u.isAdmin
+           d.model, d.createdAt, u.isAdmin, u.removedAt
     FROM devices d JOIN users u ON u.userId = d.userId
     """
   end
@@ -421,14 +459,16 @@ defmodule Tightbeam.Devices do
          platform,
          model,
          created_at,
-         is_admin
+         is_admin,
+         removed_at
        ]) do
     %{
       device_id: device_id,
       user_id: user_id,
       claimed_name: claimed_name,
       status: status,
-      is_admin: is_admin == 1,
+      is_admin: is_admin == 1 and is_nil(removed_at),
+      user_removed: not is_nil(removed_at),
       token: token,
       platform: platform,
       model: model,
@@ -468,14 +508,21 @@ defmodule Tightbeam.Devices do
   end
 
   defp must_get_user(txn, user_id) do
-    case Txn.q(txn, "SELECT userId, isAdmin, createdAt FROM users WHERE userId = ?1", [user_id]) do
+    case Txn.q(txn, "SELECT #{@user_columns} FROM users WHERE userId = ?1", [user_id]) do
       [row] -> to_user(row)
       [] -> raise ArgumentError, "unknown user: #{user_id}"
     end
   end
 
-  defp to_user([user_id, is_admin, created_at]) do
-    %{user_id: user_id, is_admin: is_admin == 1, created_at: created_at}
+  defp to_user([user_id, is_admin, created_at, removed_at, removed_by]) do
+    %{
+      user_id: user_id,
+      is_admin: is_admin == 1 and is_nil(removed_at),
+      stored_admin: is_admin == 1,
+      created_at: created_at,
+      removed_at: removed_at,
+      removed_by: removed_by
+    }
   end
 
   if @test_fixtures do

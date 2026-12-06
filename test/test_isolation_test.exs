@@ -1281,7 +1281,13 @@ defmodule Tightbeam.TestIsolationTest do
 
       # Positive control: with neither variable set there is no claim, and the
       # :memory_containment tests stay excluded.
-      {output, 0} = r3_child(@r3_config_child, [TestIsolation.repo()], home, "r3-none")
+      {output, 0} =
+        r3_child(
+          @r3_config_child,
+          [TestIsolation.repo(), nested_home!("r3-none-home")],
+          home,
+          "r3-none"
+        )
       assert output =~ "CLAIM=nil"
       assert TestSandboxPreflight.memory_containment_exclusions(nil) == [memory_containment: true]
     end

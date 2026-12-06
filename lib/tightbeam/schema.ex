@@ -4095,6 +4095,8 @@ defmodule Tightbeam.Schema do
             if Txn.q(txn, "SELECT shape FROM schema_stamp") in [
                  [[@session_identity_shape]],
                  [[@closed_assignment_reconciliation_shape]],
+                 [[@user_removal_shape]],
+                 [[@limit_fallback_shape]],
                  [[@session_custody_shape]],
                  [[@artifact_process_attribution_shape]],
                  [[@session_custody_artifact_process_shape]],
@@ -4141,6 +4143,8 @@ defmodule Tightbeam.Schema do
       if Txn.q(txn, "SELECT shape FROM schema_stamp") in [
            [[@session_identity_shape]],
            [[@closed_assignment_reconciliation_shape]],
+           [[@user_removal_shape]],
+           [[@limit_fallback_shape]],
            [[@session_custody_shape]],
            [[@artifact_process_attribution_shape]],
            [[@session_custody_artifact_process_shape]],
