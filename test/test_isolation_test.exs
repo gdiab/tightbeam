@@ -1152,7 +1152,13 @@ defmodule Tightbeam.TestIsolationTest do
     # R3-T3: a nested focused Mix run from this claimed VM, launched as the
     # suite launches nested Mix runs (conformance_test.exs): through the L3
     # helper, MIX_ENV=test, a fresh seeded sandbox HOME. Its own config/test.exs
-    # captures any claim before its scrub, so its claim is the witness.
+    # captures any claim before its scrub, so its claim is the witness. Reading
+    # config/test.exs above gave this VM a fresh TIGHTBEAM_TEST_ROOT, and the
+    # nested run's config/config.exs admits only a HOME inside it, so the
+    # seeded home is copied there.
+    home = Path.join(System.fetch_env!("TIGHTBEAM_TEST_ROOT"), "nested-home")
+    File.cp_r!(nested_home, home)
+
     {nested, status} =
       Tightbeam.TestIsolation.cmd(
         "mix",
@@ -1165,7 +1171,7 @@ defmodule Tightbeam.TestIsolationTest do
           ~s|IO.puts("NESTED=" <> inspect({System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT"), System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT_MODE"), Application.get_env(:tightbeam, :memory_containment_claim)}))|
         ],
         cd: repo,
-        env: [{"MIX_ENV", "test"}, {"HOME", nested_home}],
+        env: [{"MIX_ENV", "test"}, {"HOME", home}],
         stderr_to_stdout: true
       )
 
