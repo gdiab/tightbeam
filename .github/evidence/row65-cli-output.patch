@@ -1,7 +1,7 @@
 --- a/test/cli_integration_test.exs
 +++ b/test/cli_integration_test.exs
 @@ -3436 +3436,3 @@
--    assert accepted_status == 0
-+    assert accepted_status == 0,
-+           "ROW65_CLI_OUTPUT_BEGIN\n#{accepted}\nROW65_CLI_OUTPUT_END"
+-    assert refused_status != 0
++    assert refused_status != 0,
++           "ROW65_CLI_OUTPUT_BEGIN\n#{refused}\nROW65_CLI_OUTPUT_END"
 +

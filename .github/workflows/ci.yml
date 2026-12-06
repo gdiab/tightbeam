@@ -351,11 +351,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = 'gdiab/tightbeam'
-          test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-adf8a9b5'
+          test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-3f945da5'
           [[ "$HARNESS_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$HARNESS_SHA" = "$GITHUB_SHA"
-          test "$CANDIDATE_SHA" = 'adf8a9b5e9814817e2e5f31d81ec72d2dc1cfcbd'
-          test "$CANDIDATE_TREE" = '31cf42f5abf03edbe5d02f8062aa05742943cda7'
+          test "$CANDIDATE_SHA" = '3f945da5f7896fd02b72eb429473c5fa60b5e793'
+          test "$CANDIDATE_TREE" = '7c8ffa34731112c881380ab5ed7103839d94003e'
           [[ "$PROFILE_SHA256" =~ ^[0-9a-f]{64}$ ]]
 
       - name: Check out the reviewed harness support commit
@@ -381,7 +381,7 @@ jobs:
           PROFILE_SHA256: ${{ inputs.profile_sha256 }}
         run: |
           set -euo pipefail
-          profile='harness/.github/evidence/stage2-adf8a9b5-profile.json'
+          profile='harness/.github/evidence/stage2-3f945da5-profile.json'
           test "$(git -C harness rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C source rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
@@ -405,7 +405,7 @@ jobs:
           check_sha e919b47daacc296442a4ea8f210dc01e07ea8c9294bae3acfb3ab4a0e2e66742 source/native/tightbeam_native/Cargo.lock
           check_sha 80ea2488894845ef43410ce1c9bc94f1890f247a3806e45d7ce0307a71af35d8 source/native/topline_unicode/Cargo.lock
           check_sha cb7058bde5e063362d2b9539a9b358bf6366de0ef22e27ffab5cf17e1dba7694 source/test/fixtures/releases/0.1.17+5505.sql
-          check_sha 2023ef42ccb3abbda1475c281156953b3f4ac1f827b7d7807b828836c3192d8e harness/.github/evidence/row65-cli-output.patch
+          check_sha ca23602dc60c68c34f894b3c89dcc8f55831426e4206710a2c3e0a64741b7d8d harness/.github/evidence/row65-cli-output.patch
 
           python3 harness/.github/evidence/verify-stage2-profile.py verify "$profile" --source source
           git -C source apply --unidiff-zero --check "$GITHUB_WORKSPACE/harness/.github/evidence/row65-cli-output.patch"
@@ -486,7 +486,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          profile='../harness/.github/evidence/stage2-adf8a9b5-profile.json'
+          profile='../harness/.github/evidence/stage2-3f945da5-profile.json'
           verifier='../harness/.github/evidence/verify-stage2-profile.py'
           row65_patch='../harness/.github/evidence/row65-cli-output.patch'
           log="$RUNNER_TEMP/stage2-focused.log"
