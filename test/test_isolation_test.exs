@@ -1123,4 +1123,157 @@ defmodule Tightbeam.TestIsolationTest do
       refute TestSandboxPreflight.repair_tripwire?(Path.join(tripwires, "ssh"), root, nested)
     end
   end
+
+  # Step 2 R3 (art_e0e81e65): the memory-containment opt-in survives the scrub
+  # only as a fixed-shape claim in this VM's application environment.
+  describe "Step 2 R3: the memory-containment retained claim" do
+    @r3_config_child ~S"""
+    [repo] = System.argv()
+    config = Config.Reader.read!(Path.join(repo, "config/test.exs"), env: :test, target: :host)
+    IO.puts("CLAIM=" <> inspect(get_in(config, [:tightbeam, :memory_containment_claim])))
+
+    IO.puts(
+      "OS=" <>
+        inspect(
+          {System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT"),
+           System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT_MODE")}
+        )
+    )
+
+    Application.put_all_env(config)
+
+    {nested, 0} =
+      Tightbeam.TestIsolation.cmd(
+        "elixir",
+        [
+          "-e",
+          ~s|IO.puts("NESTED=" <> inspect({System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT"), System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT_MODE"), Application.get_env(:tightbeam, :memory_containment_claim)}))|
+        ],
+        stderr_to_stdout: true
+      )
+
+    IO.write(nested)
+    """
+
+    @r3_after_suite_child ~S"""
+    [suite_tmp, exclude] = System.argv()
+    claim = %{mode: "watched"}
+    exclusions = if exclude == "exclude", do: [memory_containment: true], else: []
+    ExUnit.start(autorun: false, exclude: exclusions)
+
+    ExUnit.after_suite(fn _result ->
+      Tightbeam.TestSandboxPreflight.check_memory_containment_ran!(claim, suite_tmp)
+      IO.puts("AFTER-SUITE-PASSED")
+    end)
+
+    defmodule R3ContainmentStandIn do
+      use ExUnit.Case
+      @moduletag :memory_containment
+
+      setup_all do
+        File.write!(Path.join(System.argv() |> hd(), "memory-containment-ran"), "")
+        :ok
+      end
+
+      test "a containment test", do: :ok
+    end
+
+    ExUnit.run()
+    """
+
+    defp r3_child(script, args, env, label) do
+      paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
+
+      TestIsolation.cmd("elixir", paths ++ ["-e", script | args],
+        cd: scratch!(label),
+        env: env,
+        stderr_to_stdout: true
+      )
+    end
+
+    test "R3-T1 and R3-T3: a valid pair becomes the claim, leaves the OS environment and reaches no nested run" do
+      pair = [
+        {"TIGHTBEAM_MEMORY_CONTAINMENT", "1"},
+        {"TIGHTBEAM_MEMORY_CONTAINMENT_MODE", "enforced"}
+      ]
+
+      # The launcher's seeded home: config/test.exs copies its build material.
+      home = [{"HOME", System.user_home!()}]
+
+      {output, 0} = r3_child(@r3_config_child, [TestIsolation.repo()], home ++ pair, "r3-claim")
+      assert output =~ ~s(CLAIM=%{mode: "enforced"})
+      assert output =~ "OS={nil, nil}"
+      # R3-T3: the nested run inherits neither the variables nor the claim.
+      assert output =~ "NESTED={nil, nil, nil}"
+
+      assert TestSandboxPreflight.memory_containment_exclusions(%{mode: "enforced"}) == []
+
+      # Positive control: with neither variable set there is no claim, and the
+      # :memory_containment tests stay excluded.
+      {output, 0} = r3_child(@r3_config_child, [TestIsolation.repo()], home, "r3-none")
+      assert output =~ "CLAIM=nil"
+      assert TestSandboxPreflight.memory_containment_exclusions(nil) == [memory_containment: true]
+    end
+
+    test "R3-T2: every malformed combination refuses at config time, naming the variable and no value" do
+      enable = "TIGHTBEAM_MEMORY_CONTAINMENT"
+      mode = "TIGHTBEAM_MEMORY_CONTAINMENT_MODE"
+
+      for {env, named} <- [
+            {[{enable, "1"}], enable},
+            {[{mode, "watched"}], mode},
+            {[{enable, "zz-r3-enable"}, {mode, "watched"}], enable},
+            {[{enable, "1"}, {mode, "zz-r3-mode"}], mode},
+            {[{enable, ""}, {mode, ""}], enable},
+            {[{enable, "1"}, {mode, ""}], mode}
+          ] do
+        {output, status} = preflight_child(scratch!("r3-shape"), env)
+        assert status != 0, inspect(env)
+        assert output =~ named, inspect(env)
+        refute output =~ "zz-r3-", inspect(env)
+
+        assert_raise RuntimeError, fn ->
+          TestSandboxPreflight.memory_containment_claim!(Map.new(env))
+        end
+      end
+
+      error =
+        assert_raise RuntimeError, fn ->
+          TestSandboxPreflight.memory_containment_claim!(%{
+            enable => "zz-r3-enable",
+            mode => "watched"
+          })
+        end
+
+      refute error.message =~ "zz-r3-enable"
+
+      # Control: both fixed shapes pass the preflight and become the claim.
+      for valid <- ~w(watched enforced) do
+        assert {output, 0} =
+                 preflight_child(scratch!("r3-shape"), [{enable, "1"}, {mode, valid}])
+
+        assert output =~ "PREFLIGHT-PASSED"
+
+        assert TestSandboxPreflight.memory_containment_claim!(%{enable => "1", mode => valid}) ==
+                 %{mode: valid}
+      end
+
+      assert TestSandboxPreflight.memory_containment_claim!(%{}) == nil
+    end
+
+    test "R3-T4: a claimed run whose containment tests were all excluded fails after the suite" do
+      suite_tmp = scratch!("r3-after-suite")
+      home = [{"HOME", scratch!("r3-home")}]
+
+      {output, status} = r3_child(@r3_after_suite_child, [suite_tmp, "exclude"], home, "r3-t4")
+      assert status != 0
+      assert output =~ "the memory-containment claim is set but no :memory_containment test ran"
+      refute output =~ "AFTER-SUITE-PASSED"
+
+      # Control: the same claimed run with the containment test executed passes.
+      ran_tmp = scratch!("r3-after-suite-ran")
+      {output, 0} = r3_child(@r3_after_suite_child, [ran_tmp, "run"], home, "r3-t4-ran")
+      assert output =~ "AFTER-SUITE-PASSED"
+    end
+  end
 end

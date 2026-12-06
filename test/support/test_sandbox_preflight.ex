@@ -18,6 +18,7 @@ defmodule Tightbeam.TestSandboxPreflight do
     GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM CARGO_HOME CARGO_NET_OFFLINE
     CARGO_TARGET_DIR TIGHTBEAM_TEST_SANDBOX
     TIGHTBEAM_AUTHORITATIVE_GATE TIGHTBEAM_GATE_NODE TIGHTBEAM_PORT
+    TIGHTBEAM_MEMORY_CONTAINMENT TIGHTBEAM_MEMORY_CONTAINMENT_MODE
     DD36_DARWIN_DIAGNOSTIC_DIR RUNNER_TEMP CANDIDATE_SHA
     BINDIR EMU PROGNAME ROOTDIR PWD OLDPWD SHLVL _ __CF_USER_TEXT_ENCODING
     TMP TEMP RUSTUP_HOME RUSTC RUSTDOC CODEX_HOME
@@ -76,6 +77,75 @@ defmodule Tightbeam.TestSandboxPreflight do
 
   @doc "The only TIGHTBEAM_GATE_NODE values a suite may carry."
   def gate_node_pattern, do: @gate_node
+
+  # Step 2 R3 (art_e0e81e65): the memory-containment opt-in is a launcher-supplied
+  # gate pair, admitted only together and only in these fixed shapes.
+  @memory_containment_modes ~w(watched enforced)
+
+  @doc """
+  The memory-containment claim carried by `env`: nil when neither variable is
+  set, `%{mode: mode}` for `TIGHTBEAM_MEMORY_CONTAINMENT=1` with a mode of
+  `watched` or `enforced`. Any other combination raises, naming the variables
+  and never their values. config/test.exs captures it before the scrub.
+  """
+  def memory_containment_claim!(env) do
+    case memory_containment_problem(env) do
+      nil ->
+        case env["TIGHTBEAM_MEMORY_CONTAINMENT"] do
+          nil -> nil
+          "1" -> %{mode: env["TIGHTBEAM_MEMORY_CONTAINMENT_MODE"]}
+        end
+
+      problem ->
+        raise problem <> " (wi_34a7be66, Step 2 R3)"
+    end
+  end
+
+  @doc """
+  The ExUnit exclusion for the :memory_containment tests (R3 (c)): lifted only
+  for a claim.
+  """
+  def memory_containment_exclusions(%{mode: _}), do: []
+  def memory_containment_exclusions(_claim), do: [memory_containment: true]
+
+  @doc "Whether a claimed run executed a :memory_containment test (R3 (d))."
+  def memory_containment_ran?(suite_tmp),
+    do: File.exists?(Path.join(suite_tmp, "memory-containment-ran"))
+
+  @doc """
+  R3 (d), called from test_helper.exs's `ExUnit.after_suite/1`: a run that
+  carries a memory-containment claim fails unless one of its
+  :memory_containment tests executed.
+  """
+  def check_memory_containment_ran!(nil, _suite_tmp), do: :ok
+
+  def check_memory_containment_ran!(%{mode: _}, suite_tmp) do
+    if memory_containment_ran?(suite_tmp),
+      do: :ok,
+      else: raise("the memory-containment claim is set but no :memory_containment test ran")
+  end
+
+  defp memory_containment_problem(env) do
+    case {env["TIGHTBEAM_MEMORY_CONTAINMENT"], env["TIGHTBEAM_MEMORY_CONTAINMENT_MODE"]} do
+      {nil, nil} ->
+        nil
+
+      {"1", mode} when mode in @memory_containment_modes ->
+        nil
+
+      {nil, _mode} ->
+        "TIGHTBEAM_MEMORY_CONTAINMENT_MODE is set without TIGHTBEAM_MEMORY_CONTAINMENT"
+
+      {_enable, nil} ->
+        "TIGHTBEAM_MEMORY_CONTAINMENT is set without TIGHTBEAM_MEMORY_CONTAINMENT_MODE"
+
+      {"1", _mode} ->
+        "TIGHTBEAM_MEMORY_CONTAINMENT_MODE is not watched or enforced"
+
+      {_enable, _mode} ->
+        "TIGHTBEAM_MEMORY_CONTAINMENT is not the claim 1"
+    end
+  end
 
   @doc "Tool names that must never resolve inside the sandbox."
   def forbidden_tools, do: @forbidden_tools
@@ -319,7 +389,8 @@ defmodule Tightbeam.TestSandboxPreflight do
           not (is_binary(runner_temp) and
                  inside?(env["DD36_DARWIN_DIAGNOSTIC_DIR"], runner_temp)),
         do: "DD36_DARWIN_DIAGNOSTIC_DIR is not a directory under RUNNER_TEMP"
-      )
+      ),
+      memory_containment_problem(env)
     ]
     |> Enum.reject(&is_nil/1)
   end

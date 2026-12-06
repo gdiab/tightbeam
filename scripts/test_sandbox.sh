@@ -296,11 +296,25 @@ case "${TIGHTBEAM_AUTHORITATIVE_GATE-1}" in
   1) ;;
   *) refuse "TIGHTBEAM_AUTHORITATIVE_GATE=$TIGHTBEAM_AUTHORITATIVE_GATE is not the gate claim 1" ;;
 esac
+# Step 2 R3: the memory-containment opt-in is a gate pair, admitted only together
+# and only as TIGHTBEAM_MEMORY_CONTAINMENT=1 with a mode of watched or enforced.
+# The refusals name the variables, never their values.
+if [ "${TIGHTBEAM_MEMORY_CONTAINMENT+set}" = set ] ||
+  [ "${TIGHTBEAM_MEMORY_CONTAINMENT_MODE+set}" = set ]; then
+  [ "${TIGHTBEAM_MEMORY_CONTAINMENT-}" = 1 ] ||
+    refuse "TIGHTBEAM_MEMORY_CONTAINMENT is not the claim 1 (it needs TIGHTBEAM_MEMORY_CONTAINMENT_MODE beside it)"
+  case "${TIGHTBEAM_MEMORY_CONTAINMENT_MODE-}" in
+    watched | enforced) ;;
+    *) refuse "TIGHTBEAM_MEMORY_CONTAINMENT_MODE is not watched or enforced" ;;
+  esac
+fi
 
 # Named, credential-free variables inherited only when the caller set them: the
-# locale, the authoritative-gate claim (scripts/verify_mix.sh) and the macOS CI
-# diagnostic (test/test_helper.exs). They go before the command, after env -i.
+# locale, the authoritative-gate claim (scripts/verify_mix.sh), the
+# memory-containment claim (Step 2 R3; the CI containment steps) and the macOS
+# CI diagnostic (test/test_helper.exs). They go before the command, after env -i.
 for name in LC_ALL LC_CTYPE TERM TIGHTBEAM_AUTHORITATIVE_GATE TIGHTBEAM_GATE_NODE \
+  TIGHTBEAM_MEMORY_CONTAINMENT TIGHTBEAM_MEMORY_CONTAINMENT_MODE \
   DD36_DARWIN_DIAGNOSTIC_DIR RUNNER_TEMP CANDIDATE_SHA; do
   eval "set_flag=\${$name+set}"
   if [ "$set_flag" = set ]; then

@@ -9,6 +9,13 @@ import Config
 # so the test build compiles it afresh (the recorded marker is kept).
 Code.require_file("../test/support/test_sandbox_preflight.ex", __DIR__)
 Tightbeam.TestSandboxPreflight.enforce!(Path.expand("..", __DIR__), :first)
+
+# Step 2 R3: the memory-containment opt-in, captured before the scrub below
+# deletes it from the OS environment, like the authoritative-gate claim. Only
+# the fixed shapes the preflight admitted reach here; anything else raised.
+memory_containment_claim =
+  Tightbeam.TestSandboxPreflight.memory_containment_claim!(System.get_env())
+
 :code.delete(Tightbeam.TestSandboxPreflight)
 :code.purge(Tightbeam.TestSandboxPreflight)
 
@@ -223,6 +230,12 @@ config :tightbeam, :port, 0
 
 if authoritative_gate_claim do
   config :tightbeam, :authoritative_gate_claim, authoritative_gate_claim
+end
+
+# Kept for the whole run (the containment test reads it in setup); this VM's
+# application environment only, never the OS environment of any child.
+if memory_containment_claim do
+  config :tightbeam, :memory_containment_claim, memory_containment_claim
 end
 
 # Shipped bundles plus the agentic-engineering bundle that 0.1.16 and earlier

@@ -3,8 +3,10 @@ defmodule Tightbeam.MemoryGuardContainmentTest do
   # with real processes and a real runaway.
   #
   # Runs only where its environment has a finite memory limit of its own (the
-  # CI step `memory containment` sets one up and exports
-  # TIGHTBEAM_MEMORY_CONTAINMENT=1); it refuses otherwise, so a failure of
+  # CI step `memory containment` sets one up and runs the suite through the test
+  # sandbox with the launcher's TIGHTBEAM_MEMORY_CONTAINMENT=1 and its mode, which
+  # config/test.exs captures as :memory_containment_claim, Step 2 R3); it refuses
+  # otherwise, so a failure of
   # Tightbeam's limits can only end the test environment. Never on Sirius.
   #
   # The chain under test: a real `Acp.Adapter` and `Acp.Conn`, the adapter
@@ -100,9 +102,17 @@ defmodule Tightbeam.MemoryGuardContainmentTest do
       print("done", flush=True)
   """
 
+  # Step 2 R3 (d): record that a claimed run executed a containment test;
+  # test_helper's after_suite fails a claimed run without this file.
+  setup_all do
+    suite_tmp = Application.fetch_env!(:tightbeam, :test_suite_tmp)
+    File.write!(Path.join(suite_tmp, "memory-containment-ran"), "")
+    :ok
+  end
+
   setup do
     outer = outer_limit!()
-    expected = System.fetch_env!("TIGHTBEAM_MEMORY_CONTAINMENT_MODE")
+    expected = Application.fetch_env!(:tightbeam, :memory_containment_claim).mode
 
     root = Path.join(System.tmp_dir!(), "tb-mg-contain-#{System.unique_integer([:positive])}")
     base = Path.join(root, "base")
@@ -311,7 +321,7 @@ defmodule Tightbeam.MemoryGuardContainmentTest do
 
   test "T1/T2: a runaway tool two levels down ends its whole session tree and only it; the adapter, the gateway and another session's turn go on",
        ctx do
-    mode = System.fetch_env!("TIGHTBEAM_MEMORY_CONTAINMENT_MODE")
+    mode = Application.fetch_env!(:tightbeam, :memory_containment_claim).mode
     %{adapter: adapter, os_pid: adapter_pid} = start_adapter!(ctx, "L1")
     a = new_session!(adapter)
     b = new_session!(adapter)

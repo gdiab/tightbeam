@@ -305,13 +305,15 @@ cursor_bundle_exclusions = if cursor_bundle_installed?, do: [], else: [cursor_bu
 #
 # Memory limits v1.4 §8: the containment tests (:memory_containment) drive a
 # real runaway process and run only where their own environment has a finite
-# memory limit of its own: the CI step that sets one up exports
-# TIGHTBEAM_MEMORY_CONTAINMENT=1, and the test still refuses without the limit.
-# Never against a developer's or Sirius's live host: a declared exclusion here.
+# memory limit of its own: the CI step that sets one up passes the launcher's
+# TIGHTBEAM_MEMORY_CONTAINMENT=1 and its mode, which config/test.exs captures as
+# :memory_containment_claim before the scrub (Step 2 R3), and the test still
+# refuses without the limit. Never against a developer's or Sirius's live host:
+# a declared exclusion here.
+memory_containment_claim = Application.get_env(:tightbeam, :memory_containment_claim)
+
 memory_containment_exclusions =
-  if System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT") == "1",
-    do: [],
-    else: [memory_containment: true]
+  Tightbeam.TestSandboxPreflight.memory_containment_exclusions(memory_containment_claim)
 
 ExUnit.start(
   assert_receive_timeout: 1_000,
@@ -337,6 +339,13 @@ ExUnit.after_suite(fn _result ->
     attempted = tripwire_log |> File.read!() |> String.split("\n", trim: true) |> Enum.uniq()
     raise "test isolation refused forbidden executable(s): #{Enum.join(attempted, ", ")}"
   end
+
+  # Step 2 R3 (d): a claimed run that executed no :memory_containment test fails,
+  # so the containment steps can never pass with every such test excluded.
+  Tightbeam.TestSandboxPreflight.check_memory_containment_ran!(
+    memory_containment_claim,
+    suite_tmp
+  )
 end)
 
 defmodule Tightbeam.CredentialParkTestReceiver do
