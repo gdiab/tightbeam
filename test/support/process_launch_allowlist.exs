@@ -163,6 +163,18 @@ reviewer =
     reason: "runs the CLI inside a test's recorded fixture session tree after those checks",
     reviewer: reviewer
   },
+  # Step 2 R1 (amendment 1 art_ac61e504 §2.1 (a)): the marker route admits a
+  # hook-runner launch under declared synthetic markers that L3's cwd!/1 refuses
+  # by default, so its admitted launch cannot go through Tightbeam.TestIsolation.
+  %{
+    file: "test/support/fixture_session.ex",
+    function: "def marker_cmd/3",
+    kind: "System.cmd",
+    reason:
+      "the marker route's admitted hook-runner launch: only after M5, M4, R1 (b) and every found marker's M1/M6/M2/M3 checks, then L3's executable and env rules; with no marker it hands off to Tightbeam.TestIsolation.cmd/3 instead. Defined by the reviewed amendment; the Step 2 R1 code review confirms this entry",
+    reviewer:
+      "s_de276cd7 (spec review asg_26da970f of Step 2 amendment 1 art_ac61e504, verdict att_e111dcc1)"
+  },
   %{
     file: "test/support/fixture_session.ex",
     function: "def port_open/2",

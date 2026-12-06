@@ -9,19 +9,16 @@ defmodule Tightbeam.Harness.CursorRailsTest do
   # with the hook payload on stdin. The Tightbeam command's own stderr is captured
   # INSIDE the wrapper, so the process stdout is only the permission verdict.
   # stdin rides in an env var so no fixture quoting can leak into the script.
+  #
+  # Step 2 R1: every hook launch goes through the one hook-runner helper and its
+  # marker route (Tightbeam.CursorHookRunner, Tightbeam.FixtureSession.marker_cmd/3).
   defp run_hook(%{"command" => command}, stdin_json, cursor_project_dir \\ "") do
     cwd = stdin_json |> JSON.decode!() |> Map.fetch!("cwd")
-    cli_dir = Path.expand("../cli/target/release", __DIR__)
 
     {out, 0} =
-      System.cmd("sh", ["-c", "printf '%s' \"$HOOK_STDIN\" | ( #{command} )"],
-        cd: cwd,
-        env: [
-          {"HOOK_STDIN", stdin_json},
-          {"PATH", cli_dir <> ":" <> System.get_env("PATH", "")},
-          {"CURSOR_PROJECT_DIR", cursor_project_dir}
-        ],
-        stderr_to_stdout: false
+      Tightbeam.CursorHookRunner.run("printf '%s' \"$HOOK_STDIN\" | ( #{command} )", cwd,
+        hook_stdin: stdin_json,
+        cursor_project_dir: cursor_project_dir
       )
 
     JSON.decode!(out)
@@ -41,13 +38,28 @@ defmodule Tightbeam.Harness.CursorRailsTest do
   # the generated wrapper emits cursor's real verdict shape for a real input shape,
   # but NOT that a live cursor-agent turn accepts it end-to-end. That authenticated
   # rails RE-CAPTURE is the coordinator-owned follow-on, gated on George's key.
-  defp shell_stdin(command, cwd \\ "/tmp") do
+  #
+  # Step 2 R1 (c): the default event cwd is a per-test scratch directory under
+  # the test root with no .tightbeam-session at or above it.
+  defp shell_stdin(command, cwd \\ nil) do
     JSON.encode!(%{
       "hook_event_name" => "beforeShellExecution",
       "command" => command,
-      "cwd" => cwd,
+      "cwd" => cwd || hook_cwd!(),
       "sandbox" => false
     })
+  end
+
+  defp hook_cwd! do
+    dir =
+      Path.join(
+        System.fetch_env!("TIGHTBEAM_TEST_ROOT"),
+        "cursor-hook-cwd-#{System.unique_integer([:positive])}"
+      )
+
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    dir
   end
 
   defp probe_entry?(entry) do
@@ -58,14 +70,9 @@ defmodule Tightbeam.Harness.CursorRailsTest do
   defp run_shell_entry(entry, input) do
     [%{"command" => command}] = entry["hooks"]
     cwd = input |> JSON.decode!() |> Map.fetch!("cwd")
-    cli_dir = Path.expand("../cli/target/release", __DIR__)
 
-    System.cmd("sh", ["-c", "printf '%s' \"$HOOK_STDIN\" | " <> command],
-      cd: cwd,
-      env: [
-        {"HOOK_STDIN", input},
-        {"PATH", cli_dir <> ":" <> System.get_env("PATH", "")}
-      ],
+    Tightbeam.CursorHookRunner.run("printf '%s' \"$HOOK_STDIN\" | " <> command, cwd,
+      hook_stdin: input,
       stderr_to_stdout: true
     )
   end
@@ -355,14 +362,15 @@ defmodule Tightbeam.Harness.CursorRailsTest do
       assert statute.name == "agentic-engineering.no-git-stash"
 
       scope_file = Path.join(base, Rails.session_scope_filename())
-      File.write!(Path.join(base, ".tightbeam-session"), "fixture-session")
+      # Step 2 R1: declared synthetic markers (amendment 1 §2.2), never plain files.
+      Tightbeam.FixtureSession.declare_marker!(base, "fixture-session")
       File.write!(scope_file, Rails.session_scope_content("agentic-engineering.coder"))
       caller_project = Path.join(base, "repo/src")
       outside = Path.join(base, "outside-workdir/repo")
       File.mkdir_p!(caller_project)
       File.mkdir_p!(outside)
       outside_workdir = Path.join(base, "outside-workdir")
-      File.write!(Path.join(outside_workdir, ".tightbeam-session"), "other-fixture-session")
+      Tightbeam.FixtureSession.declare_marker!(outside_workdir, "other-fixture-session")
       outside_scope = Path.join(outside_workdir, Rails.session_scope_filename())
       File.write!(outside_scope, Rails.session_scope_content("agentic-engineering.non-member"))
 
@@ -418,9 +426,13 @@ defmodule Tightbeam.Harness.CursorRailsTest do
 
       File.mkdir_p!(fixture_dir)
       fixture = Path.join(fixture_dir, "tightbeam")
-      File.write!(fixture, "#!/bin/sh\nexit 0\n")
+      # Step 2 R1-T3: the fixture leaves a file when it runs, so the observation
+      # entry provably ran it rather than the real CLI.
+      ran = Path.join(fixture_dir, "fixture-ran")
+      File.write!(fixture, "#!/bin/sh\nprintf ran > '#{ran}'\nexit 0\n")
       File.chmod!(fixture, 0o755)
       on_exit(fn -> File.rm_rf!(fixture_dir) end)
+      decoy = decoy_listener!()
 
       # observation_entry rides in hook_settings; isolate it by matcher/shape.
       %{"hooks" => %{"PreToolUse" => entries}} = Rails.hook_settings(:cursor)
@@ -442,6 +454,39 @@ defmodule Tightbeam.Harness.CursorRailsTest do
 
       assert run_hook(observation, shell_stdin("tightbeam artifact-record --kind report")) ==
                %{"permission" => "allow"}
+
+      # R1-T3: the fixture ran, and nothing reached a gateway.
+      assert File.read!(ran) == "ran"
+      Process.sleep(200)
+      assert :counters.get(decoy, 1) == 0
+    end
+  end
+
+  # A test-owned loopback listener that counts TCP accepts (F1's decoy pattern).
+  defp decoy_listener! do
+    {:ok, listen} =
+      :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}, reuseaddr: true])
+
+    counter = :counters.new(1, [])
+    acceptor = spawn(fn -> accept_loop(listen, counter) end)
+
+    on_exit(fn ->
+      Process.exit(acceptor, :kill)
+      :gen_tcp.close(listen)
+    end)
+
+    counter
+  end
+
+  defp accept_loop(listen, counter) do
+    case :gen_tcp.accept(listen) do
+      {:ok, socket} ->
+        :counters.add(counter, 1, 1)
+        :gen_tcp.close(socket)
+        accept_loop(listen, counter)
+
+      {:error, _} ->
+        :ok
     end
   end
 

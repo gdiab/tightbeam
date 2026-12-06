@@ -1283,4 +1283,379 @@ defmodule Tightbeam.TestIsolationTest do
       assert output =~ "AFTER-SUITE-PASSED"
     end
   end
+
+  # Step 2 R1 (art_e0e81e65 as amended by art_ac61e504): the hook runner's marker
+  # route, declared synthetic markers, narrowing, and the two routes that never
+  # cross. "Refuses exactly" is a Tightbeam.TestIsolation.Refusal with the exact
+  # M-text, raised before any process starts: each refused script would leave
+  # `ran` behind if it had run.
+  describe "Step 2 R1: declared markers and the hook runner (T4)" do
+    alias Tightbeam.{CursorHookRunner, FixtureSession}
+
+    defp canon(path), do: TestSandboxPreflight.canonical(path)
+    defp suite_root, do: canon(System.fetch_env!("TIGHTBEAM_TEST_ROOT"))
+    defp m(given, text), do: "refusing to launch in #{given}: #{text} (wi_34a7be66)"
+    defp marker(dir), do: Path.join(canon(dir), ".tightbeam-session")
+
+    # D under the suite root, the narrowed root S = D/root, the cwd S/work.
+    defp t4!(label) do
+      d = scratch!(label)
+      s = Path.join(d, "root")
+      work = Path.join(s, "work")
+      File.mkdir_p!(work)
+      %{d: d, s: s, work: work, ran: Path.join(d, "ran")}
+    end
+
+    defp hook(script, cwd, opts), do: CursorHookRunner.run(script, cwd, opts)
+
+    defp refused!(ctx, cwd, opts, expected) do
+      error =
+        assert_raise TestIsolation.Refusal, fn ->
+          hook("printf ran > '#{ctx.ran}'", cwd, Keyword.put_new(opts, :test_root, ctx.s))
+        end
+
+      assert error.message == expected
+      refute File.exists?(ctx.ran), "a refused launch started no process"
+    end
+
+    defp scope!(dir, statutes) do
+      File.write!(
+        Path.join(dir, ".tightbeam-rail-scope.json"),
+        JSON.encode!(%{"archetype" => "r1-fixture", "statutes" => statutes})
+      )
+    end
+
+    # Beside the suite root: inside the sandbox, outside the suite root.
+    defp beside!(label) do
+      dir =
+        Path.join(TestIsolation.sandbox_root(), "#{label}-#{System.unique_integer([:positive])}")
+
+      File.mkdir_p!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+      refute TestSandboxPreflight.inside?(dir, suite_root())
+      dir
+    end
+
+    test "R1-T1: the hook runner refuses a cwd, PATH or anchor outside its bounds" do
+      ctx = t4!("r1-t1")
+      repo = canon(TestIsolation.repo())
+
+      refused!(
+        ctx,
+        repo,
+        [test_root: nil],
+        m(repo, "#{repo} is outside the test root #{suite_root()}")
+      )
+
+      refused!(
+        ctx,
+        ctx.work,
+        [cursor_project_dir: repo],
+        m(ctx.work, "#{repo} is outside the test root #{canon(ctx.s)}")
+      )
+
+      error =
+        assert_raise TestIsolation.Refusal, fn ->
+          FixtureSession.marker_cmd("sh", ["-c", "printf ran > '#{ctx.ran}'"],
+            cd: ctx.work,
+            env: [{"PATH", System.get_env("PATH")}, {"HOOK_STDIN", ""}]
+          )
+        end
+
+      assert error.message ==
+               m(
+                 ctx.work,
+                 "the hook runner's PATH must be the repository release directory, then the suite PATH"
+               )
+
+      refute File.exists?(ctx.ran)
+    end
+
+    test "R1-T2: an admitted runner resolves the repo build; the suite PATH, the tripwire" do
+      ctx = t4!("r1-t2")
+      release = canon(Path.join(TestIsolation.repo(), "cli/target/release"))
+
+      {out, 0} = hook("command -v tightbeam", ctx.work, test_root: ctx.s)
+      assert String.trim(out) == Path.join(release, "tightbeam")
+
+      {out, 0} = TestIsolation.cmd("sh", ["-c", "command -v tightbeam"], cd: ctx.work)
+      # The suite PATH holds config/test.exs's own (uncanonicalised) suite root.
+      assert String.trim(out) ==
+               Path.join([System.fetch_env!("TIGHTBEAM_TEST_ROOT"), "tripwire-bin", "tightbeam"])
+    end
+
+    test "T4-a: a decoy above the root is never read" do
+      ctx = t4!("t4-a")
+      File.write!(Path.join(ctx.d, ".tightbeam-session"), "decoy")
+      File.chmod!(Path.join(ctx.d, ".tightbeam-session"), 0o000)
+
+      refused!(
+        ctx,
+        ctx.work,
+        [],
+        m(ctx.work, "#{marker(ctx.d)} is outside the test root #{canon(ctx.s)}")
+      )
+    end
+
+    test "T4-b: a declared inside marker does not let the walk pass the root" do
+      ctx = t4!("t4-b")
+      File.write!(Path.join(ctx.d, ".tightbeam-session"), "decoy")
+      File.chmod!(Path.join(ctx.d, ".tightbeam-session"), 0o000)
+      FixtureSession.declare_marker!(ctx.s, "inside-marker")
+
+      refused!(
+        ctx,
+        ctx.work,
+        [],
+        m(ctx.work, "#{marker(ctx.d)} is outside the test root #{canon(ctx.s)}")
+      )
+    end
+
+    test "T4-c and T4-p: a declared inside marker is found and bounds the walk at S" do
+      ctx = t4!("t4-c")
+      FixtureSession.declare_marker!(ctx.s, "inside-marker")
+      scope!(ctx.s, ["r1.member"])
+
+      assert {_, 0} =
+               hook("tightbeam rail-scope-check --statute r1.member", ctx.work, test_root: ctx.s)
+
+      assert {_, 1} =
+               hook("tightbeam rail-scope-check --statute r1.other", ctx.work, test_root: ctx.s)
+
+      # T4-p: with T4-g (the decoy above S is real) and R2-T1 (the product walk
+      # never inspects above S), this shows a valid S admits and bounds the walk.
+    end
+
+    test "T4-d: an undeclared inside marker refuses" do
+      ctx = t4!("t4-d")
+      File.write!(Path.join(ctx.s, ".tightbeam-session"), "inside-marker")
+
+      refused!(
+        ctx,
+        ctx.work,
+        [],
+        m(ctx.work, "#{marker(ctx.s)} is not a declared fixture marker")
+      )
+    end
+
+    test "T4-e: an altered marker refuses (writable, or changed bytes)" do
+      ctx = t4!("t4-e")
+      path = FixtureSession.declare_marker!(ctx.s, "inside-marker")
+      File.chmod!(path, 0o644)
+      refused!(ctx, ctx.work, [], m(ctx.work, "#{marker(ctx.s)} was altered after declaration"))
+
+      ctx = t4!("t4-e-bytes")
+      path = FixtureSession.declare_marker!(ctx.s, "inside-marker")
+      File.chmod!(path, 0o644)
+      File.write!(path, "inside-marker\n")
+      File.chmod!(path, 0o444)
+      refused!(ctx, ctx.work, [], m(ctx.work, "#{marker(ctx.s)} was altered after declaration"))
+    end
+
+    test "T4-f: declaration bounds; nothing is written or recorded" do
+      ctx = t4!("t4-f")
+      outside = beside!("t4-f-outside")
+
+      assert_raise TestIsolation.Refusal, fn ->
+        FixtureSession.declare_marker!(outside, "inside-marker")
+      end
+
+      refute File.exists?(Path.join(outside, ".tightbeam-session"))
+
+      for token <- [~s({"url":"http://127.0.0.1:1"}), "http://127.0.0.1:1", "tbc_SYNTHETIC0"] do
+        assert_raise TestIsolation.Refusal, fn -> FixtureSession.declare_marker!(ctx.s, token) end
+        refute File.exists?(Path.join(ctx.s, ".tightbeam-session"))
+      end
+
+      File.write!(Path.join(ctx.s, ".tightbeam-session"), "existing")
+
+      assert_raise TestIsolation.Refusal, fn ->
+        FixtureSession.declare_marker!(ctx.s, "inside-marker")
+      end
+
+      assert File.read!(Path.join(ctx.s, ".tightbeam-session")) == "existing"
+      # Not recorded either: the marker route still finds it undeclared.
+      refused!(
+        ctx,
+        ctx.work,
+        [],
+        m(ctx.work, "#{marker(ctx.s)} is not a declared fixture marker")
+      )
+    end
+
+    test "T4-g: the decoy above S is real (raw positive control, root unset)" do
+      ctx = t4!("t4-g")
+      File.write!(Path.join(ctx.d, ".tightbeam-session"), "decoy")
+      scope!(ctx.d, ["r1.member"])
+
+      {_, status} =
+        raw_cli(["rail-scope-check", "--statute", "r1.member"], ctx.work, scratch!("t4-g-home"), [
+          {"TIGHTBEAM_TEST_ROOT", nil}
+        ])
+
+      assert status == 0, "unbounded, rail-scope-check selects the decoy's directory"
+    end
+
+    test "T4-h: plain TestIsolation.cmd keeps its strict refusal under a declared marker" do
+      ctx = t4!("t4-h")
+      FixtureSession.declare_marker!(ctx.s, "inside-marker")
+
+      error =
+        assert_raise TestIsolation.Refusal, fn ->
+          TestIsolation.cmd("sh", ["-c", "printf ran > '#{ctx.ran}'"], cd: ctx.work)
+        end
+
+      assert error.message ==
+               "refusing to launch in #{Path.expand(ctx.work)}: #{marker(ctx.s)} is in its ancestry (wi_34a7be66)"
+
+      refute File.exists?(ctx.ran)
+    end
+
+    test "T4-i: the marker route refuses a fixture gateway session (M6), reaching nothing" do
+      ctx = t4!("t4-i")
+      decoy = decoy!()
+
+      FixtureSession.write!(Path.join(ctx.s, ".tightbeam-session"), %{
+        url: "http://127.0.0.1:#{decoy.port}",
+        token: "decoy-token"
+      })
+
+      refused!(
+        ctx,
+        ctx.work,
+        [],
+        m(ctx.work, "#{marker(ctx.s)} is a fixture gateway session, not a declared marker")
+      )
+
+      Process.sleep(200)
+      assert accepts(decoy) == 0
+    end
+
+    test "T4-j: the gateway route refuses a declared marker (M7) before any decode" do
+      ctx = t4!("t4-j")
+      FixtureSession.declare_marker!(ctx.s, "inside-marker")
+
+      expected =
+        "refusing to launch: #{marker(ctx.s)} is a declared synthetic marker, not a fixture gateway session (wi_34a7be66)"
+
+      error =
+        assert_raise TestIsolation.Refusal, fn ->
+          FixtureSession.cmd("sh", ["-c", "printf ran > '#{ctx.ran}'"], cd: ctx.work)
+        end
+
+      assert error.message == expected
+
+      # port_open/2 refuses on its route before it looks at the port name, so the
+      # name here is deliberately not a process launch: nothing could start
+      # even if the refusal were missing, and no spawn tuple needs a listing.
+      error =
+        assert_raise TestIsolation.Refusal, fn ->
+          FixtureSession.port_open({:fd, 0, 1}, [:binary, cd: ctx.work])
+        end
+
+      assert error.message == expected
+      refute File.exists?(ctx.ran)
+    end
+
+    test "T4-k: mixed ancestry refuses on both routes" do
+      decoy = decoy!()
+      gateway = %{url: "http://127.0.0.1:#{decoy.port}", token: "decoy-token"}
+
+      ctx = t4!("t4-k1")
+      w = Path.join(ctx.s, "w")
+      x = Path.join(w, "x")
+      File.mkdir_p!(x)
+      FixtureSession.declare_marker!(w, "inner-marker")
+      FixtureSession.write!(Path.join(ctx.s, ".tightbeam-session"), gateway)
+
+      refused!(
+        ctx,
+        x,
+        [],
+        m(x, "#{marker(ctx.s)} is a fixture gateway session, not a declared marker")
+      )
+
+      ctx = t4!("t4-k2")
+      w = Path.join(ctx.s, "w")
+      x = Path.join(w, "x")
+      File.mkdir_p!(x)
+      FixtureSession.write!(Path.join(w, ".tightbeam-session"), gateway)
+      FixtureSession.declare_marker!(ctx.s, "outer-marker")
+
+      error =
+        assert_raise TestIsolation.Refusal, fn ->
+          FixtureSession.cmd("sh", ["-c", "printf ran > '#{ctx.ran}'"], cd: x)
+        end
+
+      assert error.message ==
+               "refusing to launch: #{marker(ctx.s)} is a declared synthetic marker, not a fixture gateway session (wi_34a7be66)"
+
+      refute File.exists?(ctx.ran)
+      Process.sleep(200)
+      assert accepts(decoy) == 0
+    end
+
+    test "T4-l and T4-m: a narrowed root outside the suite root refuses (M5)" do
+      ctx = t4!("t4-l")
+      beside = beside!("t4-l-beside")
+
+      expected =
+        m(
+          ctx.work,
+          "TIGHTBEAM_TEST_ROOT #{canon(beside)} is not inside the suite test root #{suite_root()}"
+        )
+
+      refused!(ctx, ctx.work, [test_root: beside], expected)
+
+      link = Path.join(ctx.d, "link")
+      File.ln_s!(beside, link)
+      refused!(ctx, ctx.work, [test_root: link], expected)
+    end
+
+    test "T4-n: a narrowed root must contain the cwd, the anchor and every marker" do
+      ctx = t4!("t4-n")
+      other = Path.join(ctx.d, "other")
+      File.mkdir_p!(other)
+
+      refused!(
+        ctx,
+        other,
+        [],
+        m(other, "#{canon(other)} is outside the test root #{canon(ctx.s)}")
+      )
+
+      refused!(
+        ctx,
+        ctx.work,
+        [cursor_project_dir: other],
+        m(ctx.work, "#{canon(other)} is outside the test root #{canon(ctx.s)}")
+      )
+
+      FixtureSession.declare_marker!(ctx.d, "outer-marker")
+
+      refused!(
+        ctx,
+        ctx.work,
+        [],
+        m(ctx.work, "#{marker(ctx.d)} is outside the test root #{canon(ctx.s)}")
+      )
+    end
+
+    test "T4-o: a narrowed root equal to the suite root is no narrowing" do
+      ctx = t4!("t4-o")
+      FixtureSession.declare_marker!(ctx.d, "d-marker")
+      scope!(ctx.d, ["r1.member"])
+      work = Path.join(ctx.d, "work")
+      File.mkdir_p!(work)
+
+      {out, 0} =
+        hook(
+          "printf '%s\\n' \"$TIGHTBEAM_TEST_ROOT\"; tightbeam rail-scope-check --statute r1.member",
+          work,
+          test_root: suite_root()
+        )
+
+      assert String.trim(out) == suite_root()
+    end
+  end
 end
