@@ -64,14 +64,50 @@ defmodule Tightbeam.EscalationTest do
     %{db: db, scheduler: scheduler, raiser: raiser}
   end
 
-  test "non-owner operator ruling proceeds with owner warning", ctx do
+  # Core C15 and C21.4 (F084 disposition art_d6e9028e): a non-owner principal named
+  # in a call map carries no proof and cannot rule an owner request, so no non-owner
+  # warning can arise. Other-user devices are covered by K13 and K16.
+  test "a non-owner principal without proof cannot rule an owner request", ctx do
     request = Escalation.operator_ask(ctx.db, operator_call(ctx.raiser, %{question: "Choose?"}))
-    call = owner_operator_rule(request.id, %{decision: "accept"})
-    call = %{call | origin: "user:other", principal: {:user, "other"}}
 
-    ruled = Escalation.operator_rule(ctx.db, call)
-    assert ruled.status == "ruled"
-    assert ruled.warning =~ "user:other ruled a request owned by flynn"
+    call = %{
+      verb: "operator-rule",
+      origin: "user:other",
+      principal: {:user, "other"},
+      transport_session_key: nil,
+      params: %{request: request.id, decision: "accept"}
+    }
+
+    {refusal, log} = ExUnit.CaptureLog.with_log(fn -> Escalation.operator_rule(ctx.db, call) end)
+
+    assert %{code: "user_authentication_required"} = refusal
+    refute Map.has_key?(refusal, :warning)
+    refute log =~ "ruled a request owned by"
+
+    assert {:ok, [["open", nil, nil, nil, nil, nil, nil, nil]]} =
+             DB.query(
+               ctx.db,
+               """
+               SELECT status, decision, rationale, ruledBy, ruledViaPrincipal,
+                      ruledViaSessionKey, ruledAt, rulingFactId
+               FROM decision_requests WHERE id = ?1
+               """,
+               [request.id]
+             )
+
+    assert {:ok, [[0]]} =
+             DB.query(
+               ctx.db,
+               "SELECT COUNT(*) FROM condition_facts WHERE kind = 'escalation-ruled' AND scope = ?1",
+               [request.id]
+             )
+
+    assert {:ok, [[0]]} =
+             DB.query(
+               ctx.db,
+               "SELECT COUNT(*) FROM decision_request_ruling_routes WHERE requestId = ?1",
+               [request.id]
+             )
   end
 
   test "filing records one attributable fact and operator and statute openings do not relay to Main",
