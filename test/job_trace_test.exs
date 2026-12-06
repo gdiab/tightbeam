@@ -43,8 +43,11 @@ defmodule Tightbeam.JobTraceTest do
       VALUES ('asg_direct', 'policy'), ('asg_bad', 'policy');
 
       INSERT INTO assignments
-        (id, subject, holderKey, openedBySession, openedAt, state, reviewsAssignmentId)
-      VALUES ('asg_review', 'review', 'reviewer', 'reviewer', 4, 'open', 'asg_direct');
+        (id, subject, holderKey, openedBySession, openedAt, state, workItemId,
+         reviewsAssignmentId)
+      VALUES
+        ('asg_review', 'review', 'reviewer', 'reviewer', 4, 'open', 'wi_trace',
+         'asg_direct');
 
       INSERT INTO assignment_files (assignmentId, path)
       VALUES ('asg_direct', 'z.ex'), ('asg_direct', 'a.ex');
