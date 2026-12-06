@@ -86,7 +86,7 @@ defmodule Tightbeam.RowReactionPolicyTest do
              Rules.reaction_policy("harness-health-recovery")
 
     assert settings["eligible_failure_classes"] == ["rate-limit-dead"]
-    assert settings["interval_ms"] == 120_000
+    assert settings["interval_ms"] == 3_600_000
     assert settings["timeout_ms"] == 120_000
     assert settings["start"] == "schedule_one_cycle_for_eligible_open_hold"
     assert settings["withdraw"] == "withdraw_resolved_or_ineligible_cycle_at_delivery"

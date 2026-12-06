@@ -419,7 +419,6 @@ defmodule Tightbeam.JobTraceTest do
              "attest",
              "attest",
              "attest",
-             "attest",
              "turn_end"
            ]
   end
