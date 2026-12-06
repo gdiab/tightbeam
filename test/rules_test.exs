@@ -142,6 +142,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "unsupported purpose skips only its policy while sibling policy and verbs continue", ctx do
+    put_attest_evidence_memento(ctx)
+
     path =
       put_raw(
         ctx,
@@ -151,6 +153,7 @@ defmodule Tightbeam.RulesTest do
           [[policy]]
           name = "supported-evidence"
           purpose = "attest-file-effect-evidence"
+          evidence_memento = "example/evidence"
           when = [{ fact = "assignment.effect_kind", op = "eq", value = "evidence" }]
 
           [[policy]]
@@ -187,6 +190,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "non-string and missing purposes skip only their policies", ctx do
+    put_attest_evidence_memento(ctx)
+
     path =
       put_raw(
         ctx,
@@ -196,6 +201,7 @@ defmodule Tightbeam.RulesTest do
           [[policy]]
           name = "supported-evidence"
           purpose = "attest-file-effect-evidence"
+          evidence_memento = "example/evidence"
           when = [{ fact = "assignment.effect_kind", op = "eq", value = "evidence" }]
 
           [[policy]]
@@ -6170,6 +6176,16 @@ defmodule Tightbeam.RulesTest do
   defp match_result(:ok), do: false
 
   defp put_rule(ctx, contents), do: put_raw(ctx, contents)
+
+  defp put_attest_evidence_memento(ctx) do
+    manifest = Path.join([ctx.base_dir, "identity", "kungfu", "example", "manifest.toml"])
+    File.mkdir_p!(Path.dirname(manifest))
+
+    File.write!(
+      manifest,
+      "[[mementos]]\nname = \"evidence\"\nrecords = [\"attest\"]\nmany = true\n"
+    )
+  end
 
   defp put_raw(ctx, contents, filename \\ "rule.toml") do
     dir = Path.join(ctx.base_dir, "identity/rules")
