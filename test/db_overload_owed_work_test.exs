@@ -780,7 +780,7 @@ defmodule Tightbeam.DBOverloadOwedWorkTest do
       fixture = Tightbeam.GuardRuntimeFixture.prepare!(tmp, "full_runtime_overload.exs")
 
       {output, status} =
-        System.cmd(fixture.executable, fixture.args,
+        Tightbeam.TestIsolation.cmd(fixture.executable, fixture.args,
           env: [{"MIX_ENV", "test"} | fixture.env],
           stderr_to_stdout: true
         )

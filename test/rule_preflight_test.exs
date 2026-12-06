@@ -405,7 +405,7 @@ defmodule Tightbeam.RulePreflightTest do
   end
 
   defp git!(dir, args) do
-    {output, 0} = System.cmd("git", args, cd: dir, stderr_to_stdout: true)
+    {output, 0} = Tightbeam.TestIsolation.cmd("git", args, cd: dir, stderr_to_stdout: true)
     String.trim(output)
   end
 

@@ -42,14 +42,14 @@ defmodule Tightbeam.AdapterFirstStartIdentityTest do
             send(parent, {:retry_started, self()})
 
             receive do
-              :release_retry -> System.cmd(exe, args, stderr_to_stdout: true)
+              :release_retry -> Tightbeam.TestIsolation.cmd(exe, args, stderr_to_stdout: true)
             end
 
           _ ->
-            System.cmd(exe, args, stderr_to_stdout: true)
+            Tightbeam.TestIsolation.cmd(exe, args, stderr_to_stdout: true)
         end
       else
-        System.cmd(exe, args, stderr_to_stdout: true)
+        Tightbeam.TestIsolation.cmd(exe, args, stderr_to_stdout: true)
       end
     end)
 

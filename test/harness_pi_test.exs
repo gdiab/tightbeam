@@ -79,13 +79,13 @@ defmodule Tightbeam.HarnessPiTest do
 
   test "isolated engine launcher inventories workspace inputs without personal discovery" do
     # Resolve version-manager shims before running with the fixture PATH.
-    {node, 0} = System.cmd("node", ["-p", "process.execPath"])
+    {node, 0} = Tightbeam.TestIsolation.cmd("node", ["-p", "process.execPath"])
     node = String.trim(node)
 
     # The launcher reports realpaths; macOS resolves the temp dir's /var through
     # /private, so expectations are built from the resolved root.
     {root, 0} =
-      System.cmd(node, [
+      Tightbeam.TestIsolation.cmd(node, [
         "-e",
         "process.stdout.write(require('fs').realpathSync(process.argv[1]))",
         tmp_dir!("pi-isolation")
@@ -139,7 +139,7 @@ defmodule Tightbeam.HarnessPiTest do
     ]
 
     run = fn ->
-      System.cmd(node, [launcher, "--mode", "rpc", "--no-themes"],
+      Tightbeam.TestIsolation.cmd(node, [launcher, "--mode", "rpc", "--no-themes"],
         cd: cwd,
         env: env,
         stderr_to_stdout: true
@@ -266,7 +266,7 @@ defmodule Tightbeam.HarnessPiTest do
       """
     )
 
-    {output, 0} = System.cmd("node", [runner], cd: root, stderr_to_stdout: true)
+    {output, 0} = Tightbeam.TestIsolation.cmd("node", [runner], cd: root, stderr_to_stdout: true)
     decoded = JSON.decode!(output)
 
     assert decoded["identity"]["systemPrompt"] == "BASE\n\nSERVED IDENTITY FIXTURE"
@@ -381,7 +381,7 @@ defmodule Tightbeam.HarnessPiTest do
       """
     )
 
-    {output, 0} = System.cmd("node", [runner], cd: root, stderr_to_stdout: true)
+    {output, 0} = Tightbeam.TestIsolation.cmd("node", [runner], cd: root, stderr_to_stdout: true)
 
     assert JSON.decode!(output) == %{
              "identity" => nil,
@@ -643,7 +643,9 @@ defmodule Tightbeam.HarnessPiTest do
       root = tmp_dir!("pi-acp-patched-bundle")
       bundle = Path.join(root, "index.mjs")
       File.write!(bundle, patched)
-      assert {_output, 0} = System.cmd("node", ["--check", bundle], stderr_to_stdout: true)
+
+      assert {_output, 0} =
+               Tightbeam.TestIsolation.cmd("node", ["--check", bundle], stderr_to_stdout: true)
     end
 
     test "enabled readiness patches only the expected npm version" do
@@ -684,7 +686,10 @@ defmodule Tightbeam.HarnessPiTest do
           host_config: %{base_dir: root, ssh: destination},
           sh: fn command ->
             [^destination | remote_args] = Enum.drop_while(command, &(&1 != destination))
-            System.cmd("sh", ["-c", Enum.join(remote_args, " ")], stderr_to_stdout: true)
+
+            Tightbeam.TestIsolation.cmd("sh", ["-c", Enum.join(remote_args, " ")],
+              stderr_to_stdout: true
+            )
           end
         })
 
@@ -869,7 +874,7 @@ defmodule Tightbeam.HarnessPiTest do
       File.write!(input, JSON.encode!(texts))
 
       {output, 0} =
-        System.cmd("sh", ["-c", "node runner.mjs < texts.json"],
+        Tightbeam.TestIsolation.cmd("sh", ["-c", "node runner.mjs < texts.json"],
           cd: root,
           env: [{"TMPDIR", root}]
         )
@@ -927,7 +932,7 @@ defmodule Tightbeam.HarnessPiTest do
     )
 
     {output, 0} =
-      System.cmd("node", [runner],
+      Tightbeam.TestIsolation.cmd("node", [runner],
         cd: root,
         env: [{"TMPDIR", root}, {"PI_ACP_TIGHTBEAM_TURN_FAILURES", flag}]
       )
@@ -1029,7 +1034,7 @@ defmodule Tightbeam.HarnessPiTest do
       """
     )
 
-    System.cmd("node", [runner], cd: root, stderr_to_stdout: true)
+    Tightbeam.TestIsolation.cmd("node", [runner], cd: root, stderr_to_stdout: true)
   end
 
   defp random_mktemp_suffix do

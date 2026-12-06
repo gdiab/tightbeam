@@ -180,7 +180,11 @@ defmodule Tightbeam.RealAdapterSwitchE2E do
     argv = args ++ ["--as-user", ctx.config.user]
 
     {out, status} =
-      System.cmd(ctx.config.cli, argv, cd: ctx.cwd, env: env, stderr_to_stdout: true)
+      Tightbeam.TestIsolation.cmd(ctx.config.cli, argv,
+        cd: ctx.cwd,
+        env: env,
+        stderr_to_stdout: true
+      )
 
     if status != 0 do
       raise "tightbeam #{Enum.join(redact(argv), " ")} exited #{status}: #{String.trim(out)}"

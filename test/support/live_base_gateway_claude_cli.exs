@@ -9,7 +9,7 @@ end
 
 Tightbeam.GuardGatewayFixture.run!(fn %{base: base, config: config, db: db} ->
   System.delete_env("CLAUDE_CODE_EXECUTABLE")
-  {node, 0} = System.cmd("node", ["-p", "process.execPath"])
+  {node, 0} = Tightbeam.TestIsolation.cmd("node", ["-p", "process.execPath"])
   node = node |> String.trim() |> Support.shell_quote()
   bin = Path.join(base, "toolchain")
   File.mkdir_p!(bin)

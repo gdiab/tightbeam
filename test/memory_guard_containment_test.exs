@@ -119,11 +119,17 @@ defmodule Tightbeam.MemoryGuardContainmentTest do
       for identity <- Path.wildcard(Path.join(root, "*.identity")),
           {:ok, text} <- [File.read(identity)],
           [_pid, pgid | _] <- [String.split(text, "\t")],
-          do: System.cmd("kill", ["-KILL", "--", "-" <> pgid], stderr_to_stdout: true)
+          do:
+            Tightbeam.TestIsolation.cmd("kill", ["-KILL", "--", "-" <> pgid],
+              stderr_to_stdout: true
+            )
 
       for file <- Path.wildcard(Path.join(out, "*.{pid,tool}")),
           {:ok, pid} <- [File.read(file)],
-          do: System.cmd("kill", ["-KILL", String.trim(pid)], stderr_to_stdout: true)
+          do:
+            Tightbeam.TestIsolation.cmd("kill", ["-KILL", String.trim(pid)],
+              stderr_to_stdout: true
+            )
 
       File.rm_rf(root)
     end)
@@ -446,7 +452,7 @@ defmodule Tightbeam.MemoryGuardContainmentTest do
     monitor = Process.monitor(adapter)
     started = System.system_time(:millisecond)
 
-    {_, 0} = System.cmd("kill", ["-KILL", Integer.to_string(adapter_pid)])
+    {_, 0} = Tightbeam.TestIsolation.cmd("kill", ["-KILL", Integer.to_string(adapter_pid)])
     assert_receive {:DOWN, ^monitor, :process, ^adapter, _reason}, 30_000
     :ok = MemoryGuard.adapter_ended(@key, "L3")
     await_dead!(session_pids)

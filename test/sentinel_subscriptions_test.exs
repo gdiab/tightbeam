@@ -568,13 +568,16 @@ defmodule Tightbeam.SentinelSubscriptionsTest do
     binary = Path.expand("../cli/target/release/tightbeam", __DIR__)
     {:ok, [[token]]} = DB.query(ctx.db, "SELECT cliToken FROM sessions WHERE sessionKey='sub-a'")
 
-    File.write!(
+    # The CLI runs from inside this session tree, so the file is written and
+    # the launches made through Tightbeam.FixtureSession (F1 wi_34a7be66,
+    # art_b5ff92cd class C).
+    Tightbeam.FixtureSession.write!(
       Path.join(ctx.root, ".tightbeam-session"),
-      JSON.encode!(%{
+      %{
         url: "http://127.0.0.1:#{port}",
         token: token,
         sessionKey: "sub-a"
-      })
+      }
     )
 
     env = [
@@ -585,7 +588,7 @@ defmodule Tightbeam.SentinelSubscriptionsTest do
     ]
 
     cli = fn args ->
-      {output, status} = System.cmd(binary, args, cd: ctx.root, env: env)
+      {output, status} = Tightbeam.FixtureSession.cmd(binary, args, cd: ctx.root, env: env)
       assert status == 0, output
       JSON.decode!(output)
     end
@@ -676,7 +679,7 @@ defmodule Tightbeam.SentinelSubscriptionsTest do
     ])
 
     {legacy_output, legacy_status} =
-      System.cmd(
+      Tightbeam.TestIsolation.cmd(
         binary,
         [
           "condition",
@@ -700,7 +703,7 @@ defmodule Tightbeam.SentinelSubscriptionsTest do
     matrix = Path.expand("../priv/kungfu/sentinels/sentinels/matrix", __DIR__)
 
     {output, code} =
-      System.cmd("python3", [matrix],
+      Tightbeam.TestIsolation.cmd("python3", [matrix],
         cd: Path.dirname(ctx.root),
         env: producer_env,
         stderr_to_stdout: true
@@ -724,7 +727,7 @@ defmodule Tightbeam.SentinelSubscriptionsTest do
       Path.expand("support/fixtures/kungfu/agentic-engineering/sentinels/landing-watch", __DIR__)
 
     {output, code} =
-      System.cmd("python3", [landing, "--once"],
+      Tightbeam.TestIsolation.cmd("python3", [landing, "--once"],
         cd: Path.dirname(ctx.root),
         env: producer_env,
         stderr_to_stdout: true
@@ -880,7 +883,7 @@ defmodule Tightbeam.SentinelSubscriptionsTest do
 
   defp identity_refs!(identity_dir) do
     Enum.map(["main", "tightbeam/live", "tightbeam/upstream"], fn ref ->
-      {revision, 0} = System.cmd("git", ["-C", identity_dir, "rev-parse", ref])
+      {revision, 0} = Tightbeam.TestIsolation.cmd("git", ["-C", identity_dir, "rev-parse", ref])
       {ref, String.trim(revision)}
     end)
   end

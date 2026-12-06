@@ -4013,7 +4013,7 @@ defmodule Tightbeam.MemoryGuardTest do
       File.write!(unreadable, JSON.encode!(recovery_record(episode, 1)))
       File.chmod!(unreadable, 0o000)
       on_exit(fn -> File.chmod(unreadable, 0o644) end)
-      {_, 0} = System.cmd("mkfifo", [Path.join(dir, "fifo.json")])
+      {_, 0} = Tightbeam.TestIsolation.cmd("mkfifo", [Path.join(dir, "fifo.json")])
       :ok = MemoryGuard.tick()
 
       reasons = for {_, d} <- events(ctx.db, "memory_guard_root_action_rejected"), do: d["reason"]

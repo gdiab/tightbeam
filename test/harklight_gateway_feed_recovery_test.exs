@@ -25,7 +25,10 @@ defmodule Tightbeam.HarklightGatewayFeedRecoveryTest do
           assert_exit(first, 0, first_state)
         else
           assert first_state == :ready
-          assert {"", 0} = System.cmd("kill", ["-KILL", Integer.to_string(old_pid)])
+
+          assert {"", 0} =
+                   Tightbeam.TestIsolation.cmd("kill", ["-KILL", Integer.to_string(old_pid)])
+
           assert_exit(first, 137)
         end
 
@@ -51,13 +54,16 @@ defmodule Tightbeam.HarklightGatewayFeedRecoveryTest do
         {String.to_charlist(key), if(value, do: String.to_charlist(value), else: false)}
       end)
 
-    Port.open({:spawn_executable, String.to_charlist(fixture.executable)}, [
-      :binary,
-      :exit_status,
-      :stderr_to_stdout,
-      args: Enum.map(fixture.args ++ [scenario, phase], &String.to_charlist/1),
-      env: env
-    ])
+    Tightbeam.TestIsolation.port_open(
+      {:spawn_executable, String.to_charlist(fixture.executable)},
+      [
+        :binary,
+        :exit_status,
+        :stderr_to_stdout,
+        args: Enum.map(fixture.args ++ [scenario, phase], &String.to_charlist/1),
+        env: env
+      ]
+    )
   end
 
   defp await_file(port, path) do
@@ -100,7 +106,10 @@ defmodule Tightbeam.HarklightGatewayFeedRecoveryTest do
   defp stop_fixture(port) do
     case Port.info(port, :os_pid) do
       {:os_pid, pid} ->
-        System.cmd("kill", ["-KILL", Integer.to_string(pid)], stderr_to_stdout: true)
+        Tightbeam.TestIsolation.cmd("kill", ["-KILL", Integer.to_string(pid)],
+          stderr_to_stdout: true
+        )
+
         if Port.info(port), do: Port.close(port)
 
       nil ->

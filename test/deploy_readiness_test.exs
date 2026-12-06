@@ -2,6 +2,9 @@ defmodule Tightbeam.DeployReadinessTest do
   use ExUnit.Case, async: true
   alias Tightbeam.DeployReadiness, as: Ready
 
+  # F1 class A (art_b5ff92cd): tmp_dir inside the test sandbox.
+  setup {Tightbeam.TestCase, :sandbox_tmp_dir}
+
   test "production route never invokes the full-smoke callback in readiness mode" do
     assert Ready.route!("readiness", fn -> :bounded end, fn -> flunk("full smoke ran") end) ==
              :bounded
@@ -133,7 +136,7 @@ defmodule Tightbeam.DeployReadinessTest do
     db = Path.join(dir, "state.db")
 
     {_, 0} =
-      System.cmd("sqlite3", [
+      Tightbeam.TestIsolation.cmd("sqlite3", [
         db,
         """
         CREATE TABLE turns(seq INTEGER, sessionKey TEXT, wakeId TEXT, messageId TEXT, status TEXT);
@@ -150,7 +153,7 @@ defmodule Tightbeam.DeployReadinessTest do
     assert [%{"replyId" => nil}] = Ready.observe!(db, "new-session", "new-wake")
 
     {_, 0} =
-      System.cmd("sqlite3", [
+      Tightbeam.TestIsolation.cmd("sqlite3", [
         db,
         "INSERT INTO messages VALUES('answer','new-session','prompt','assistant','DEPLOY READY test');"
       ])

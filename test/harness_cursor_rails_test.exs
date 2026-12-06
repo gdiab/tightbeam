@@ -14,7 +14,7 @@ defmodule Tightbeam.Harness.CursorRailsTest do
     cli_dir = Path.expand("../cli/target/release", __DIR__)
 
     {out, 0} =
-      System.cmd("sh", ["-c", "printf '%s' \"$HOOK_STDIN\" | ( #{command} )"],
+      Tightbeam.TestIsolation.cmd("sh", ["-c", "printf '%s' \"$HOOK_STDIN\" | ( #{command} )"],
         cd: cwd,
         env: [
           {"HOOK_STDIN", stdin_json},
@@ -60,7 +60,7 @@ defmodule Tightbeam.Harness.CursorRailsTest do
     cwd = input |> JSON.decode!() |> Map.fetch!("cwd")
     cli_dir = Path.expand("../cli/target/release", __DIR__)
 
-    System.cmd("sh", ["-c", "printf '%s' \"$HOOK_STDIN\" | " <> command],
+    Tightbeam.TestIsolation.cmd("sh", ["-c", "printf '%s' \"$HOOK_STDIN\" | " <> command],
       cd: cwd,
       env: [
         {"HOOK_STDIN", input},

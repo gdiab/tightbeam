@@ -601,7 +601,9 @@ defmodule Tightbeam.ConformanceSupport do
       end
 
     {output, status} =
-      System.cmd("sh", ["-c", "printf '%s' \"$TB_CONFORMANCE_INPUT\" | " <> command],
+      Tightbeam.TestIsolation.cmd(
+        "sh",
+        ["-c", "printf '%s' \"$TB_CONFORMANCE_INPUT\" | " <> command],
         cd: cwd,
         env: [
           {"TB_CONFORMANCE_INPUT", hook_input},
@@ -2097,7 +2099,10 @@ defmodule Tightbeam.ConformanceSupport do
 
     unless executable?(binary) do
       {output, status} =
-        System.cmd("cargo", ["build", "--release"], cd: cli_dir, stderr_to_stdout: true)
+        Tightbeam.TestIsolation.cmd("cargo", ["build", "--release"],
+          cd: cli_dir,
+          stderr_to_stdout: true
+        )
 
       assert status == 0, output
     end
@@ -2167,7 +2172,9 @@ defmodule Tightbeam.ConformanceSupport do
   defp script_mode(_kase), do: "git\n"
 
   defp git!(workdir, args) do
-    {output, status} = System.cmd("git", args, cd: workdir, stderr_to_stdout: true)
+    {output, status} =
+      Tightbeam.TestIsolation.cmd("git", args, cd: workdir, stderr_to_stdout: true)
+
     assert status == 0, "git #{Enum.join(args, " ")} failed: #{output}"
   end
 
@@ -2365,7 +2372,7 @@ defmodule Tightbeam.ConformanceSupport do
 
   defp fixture_refs do
     repo = Path.expand("..", __DIR__)
-    {commit, 0} = System.cmd("git", ["rev-parse", "HEAD"], cd: repo)
+    {commit, 0} = Tightbeam.TestIsolation.cmd("git", ["rev-parse", "HEAD"], cd: repo)
 
     [
       %{
@@ -2861,10 +2868,12 @@ defmodule Tightbeam.ConformanceTest do
     assert File.regular?(dependency)
 
     {output, status} =
-      System.cmd("mix", ["test", dependency, "--trace"],
+      Tightbeam.TestIsolation.cmd("mix", ["test", dependency, "--trace"],
         cd: Path.expand("."),
         stderr_to_stdout: true,
-        env: [{"MIX_ENV", "test"}]
+        # A fresh sandbox HOME: the nested suite's own preflight refuses the
+        # parent's HOME once tests have written a .tightbeam there.
+        env: [{"MIX_ENV", "test"}, {"HOME", fresh_sandbox_home!()}]
       )
 
     assert status == 0, output
@@ -2943,6 +2952,82 @@ defmodule Tightbeam.ConformanceTest do
       fun.(root)
     after
       File.rm_rf!(root)
+    end
+  end
+
+  # The nested suite's config/test.exs takes the Hex archive, the versioned
+  # rebar3 and the elixir_make cache from its HOME (F1 erratum 2 C15). They are
+  # copied from the launcher-seeded sandbox home, never the real one, as
+  # read-only regular files (F1 wi_34a7be66, art_b5ff92cd class F).
+  #
+  # The copies stay read-only for the test. Afterwards (on_exit runs once the
+  # test process, and so the nested suite it waited for, has finished) the
+  # exact home is removed, so the suite root's own removal at exit is not left
+  # with unwritable directories (CI 45980603605; grant att_a4777065).
+  defp fresh_sandbox_home! do
+    root = Tightbeam.TestSandboxPreflight.canonical(System.tmp_dir!())
+
+    home =
+      Path.join(root, "nested-suite-home-#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(home)
+    home = Tightbeam.TestSandboxPreflight.canonical(home)
+
+    unless home != root and Tightbeam.TestSandboxPreflight.inside?(home, root),
+      do: flunk("nested suite home #{home} is not inside the suite tmp root #{root}")
+
+    # Registered before seeding, so a failure while seeding is cleaned up too.
+    on_exit(fn -> remove_nested_home!(home) end)
+    seeded = Path.join(Tightbeam.TestIsolation.sandbox_root(), "home")
+
+    for source <-
+          Path.wildcard(Path.join(seeded, ".mix/archives/hex-*")) ++
+            Path.wildcard(Path.join(seeded, ".mix/elixir/*/rebar3")) ++
+            Path.wildcard(Path.join(seeded, ".cache/elixir_make")) do
+      target = Path.join(home, Path.relative_to(source, seeded))
+      File.mkdir_p!(Path.dirname(target))
+      File.cp_r!(source, target)
+    end
+
+    copies =
+      Path.wildcard(Path.join(home, ".mix/**"), match_dot: true) ++
+        Path.wildcard(Path.join(home, ".cache/elixir_make")) ++
+        Path.wildcard(Path.join(home, ".cache/elixir_make/**"), match_dot: true)
+
+    for path <- copies do
+      case File.lstat!(path).type do
+        :directory -> File.chmod!(path, 0o555)
+        :regular -> File.chmod!(path, 0o444)
+        other -> flunk("seeded build material #{path} is a #{other}")
+      end
+    end
+
+    home
+  end
+
+  # The same teardown as Tightbeam.TestCase's tmp_dir removal: owner access is
+  # restored on every directory first, walking by lstat without following
+  # symlinks, so nothing outside `home` is touched; File.rm_rf!/1 removes links,
+  # not their targets. Any failure raises.
+  defp remove_nested_home!(home) do
+    make_removable!(home)
+    File.rm_rf!(home)
+  end
+
+  defp make_removable!(path) do
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :directory, mode: mode}} ->
+        File.chmod!(path, Bitwise.bor(mode, 0o700))
+        path |> File.ls!() |> Enum.each(&make_removable!(Path.join(path, &1)))
+
+      {:ok, _not_a_directory} ->
+        :ok
+
+      {:error, :enoent} ->
+        :ok
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "read file stats", path: path
     end
   end
 end

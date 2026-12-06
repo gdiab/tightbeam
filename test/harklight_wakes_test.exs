@@ -3697,9 +3697,12 @@ defmodule Tightbeam.HarklightWakesTest do
     assert calls =~ listen_call
 
     assert {_, 0} =
-             System.cmd("/bin/kill", ["-0", Integer.to_string(pid)], stderr_to_stdout: true)
+             Tightbeam.TestIsolation.cmd("/bin/kill", ["-0", Integer.to_string(pid)],
+               stderr_to_stdout: true
+             )
 
-    assert {_, 0} = System.cmd("/bin/kill", ["-0", child_pid], stderr_to_stdout: true)
+    assert {_, 0} =
+             Tightbeam.TestIsolation.cmd("/bin/kill", ["-0", child_pid], stderr_to_stdout: true)
 
     :ok = stop_supervised(HarklightWakes)
 
@@ -3707,7 +3710,9 @@ defmodule Tightbeam.HarklightWakesTest do
     # asynchronously. Observe both exits before restoring the controller.
     assert eventually(fn ->
              Enum.all?([Integer.to_string(pid), child_pid], fn os_pid ->
-               {_, status} = System.cmd("/bin/kill", ["-0", os_pid], stderr_to_stdout: true)
+               {_, status} =
+                 Tightbeam.TestIsolation.cmd("/bin/kill", ["-0", os_pid], stderr_to_stdout: true)
+
                status != 0
              end)
            end)
@@ -4822,7 +4827,7 @@ defmodule Tightbeam.HarklightWakesTest do
     {:ok, holder, _} = Tightbeam.HarklightChild.open(key, sleep, [seconds], opts)
     true = Port.command(holder, "continue\n")
     {:os_pid, wrapper} = Port.info(holder, :os_pid)
-    {_, 0} = System.cmd("kill", ["-KILL", to_string(wrapper)])
+    {_, 0} = Tightbeam.TestIsolation.cmd("kill", ["-KILL", to_string(wrapper)])
     started = System.monotonic_time(:millisecond)
 
     assert {:error, {:child_start_failed, 75}} =
@@ -4831,9 +4836,9 @@ defmodule Tightbeam.HarklightWakesTest do
     assert System.monotonic_time(:millisecond) - started < 15_000
 
     # No wrapper is left waiting.
-    {left, _} = System.cmd("pgrep", ["-f", "harklight-child.* #{seconds}$"])
+    {left, _} = Tightbeam.TestIsolation.cmd("pgrep", ["-f", "harklight-child.* #{seconds}$"])
     assert String.split(left) == []
-    System.cmd("pkill", ["-KILL", "-f", "^#{sleep} #{seconds}$"])
+    Tightbeam.TestIsolation.cmd("pkill", ["-KILL", "-f", "^#{sleep} #{seconds}$"])
     assert {:ok, next, _} = Tightbeam.HarklightChild.open(key, sleep, [seconds], opts)
     Tightbeam.HarklightChild.request_stop(next)
   end
@@ -5201,7 +5206,7 @@ defmodule Tightbeam.HarklightWakesTest do
         else
           port = :sys.get_state(manager).ports[@handle]
           {:os_pid, pid} = Port.info(port, :os_pid)
-          System.cmd("pkill", ["-KILL", "-P", to_string(pid)])
+          Tightbeam.TestIsolation.cmd("pkill", ["-KILL", "-P", to_string(pid)])
         end
 
         assert_opened(db, agent, @expected_calls)

@@ -61,8 +61,9 @@ defmodule Tightbeam.TestCase do
     end
   end
 
-  setup do
+  setup context do
     assert_hermetic_tmp!()
+    tmp_dir = sandbox_tmp_dir(context)
     snapshot = snapshot()
     on_exit(fn -> restore(snapshot) end)
 
@@ -96,7 +97,70 @@ defmodule Tightbeam.TestCase do
     # a real writer here or it would silently be asserting the fallback.
     start_supervised!({Tightbeam.TurnObservations, name: Tightbeam.TurnObservations})
 
-    :ok
+    {:ok, tmp_dir}
+  end
+
+  @doc """
+  ExUnit makes every `:tmp_dir` under `<repo>/tmp`, outside the test sandbox, and
+  a child whose HOME is built there is refused: HOME and XDG_* stay sandbox-only,
+  with no symlink (F1 wi_34a7be66, b0 att_124bee40 (5); interpretation
+  art_b5ff92cd class A). A test asking for a tmp_dir gets a fresh one physically
+  inside the suite's test root instead, so a fixture's HOME, base and child test
+  root stay together there (`GuardRuntimeFixture`). Like ExUnit's, it is created
+  before the test and removed after it; removing either directory fails closed.
+  Setup for async modules that do not use this template:
+  `setup {Tightbeam.TestCase, :sandbox_tmp_dir}`.
+  """
+  def sandbox_tmp_dir(%{tmp_dir: exunit_tmp} = context) when is_binary(exunit_tmp) do
+    root = Application.fetch_env!(:tightbeam, :test_suite_tmp)
+
+    # Short names: the ExUnit path carries the whole test name, and macOS limits
+    # socket paths to 104 bytes.
+    name = :erlang.phash2({context.module, context.test}) |> Integer.to_string(36)
+    dir = Path.join([root, "t", "#{name}-#{System.unique_integer([:positive])}"])
+    File.mkdir_p!(dir)
+
+    canonical = Tightbeam.TestSandboxPreflight.canonical(dir)
+
+    unless Tightbeam.TestSandboxPreflight.inside?(
+             canonical,
+             Tightbeam.TestIsolation.sandbox_root()
+           ),
+           do: raise("test tmp_dir #{canonical} is not inside the test sandbox")
+
+    # Registered first, so it runs after every teardown the test or the
+    # template registers later (on_exit runs in reverse order).
+    on_exit(fn -> remove_tmp_dir!(canonical) end)
+    File.rmdir!(exunit_tmp)
+    [tmp_dir: canonical]
+  end
+
+  def sandbox_tmp_dir(_context), do: []
+
+  # Owner access is restored on every directory first (a test may leave one
+  # read-only), walking without following symlinks, so nothing outside `dir` is
+  # touched; File.rm_rf!/1 removes links, not their targets. A test that removed
+  # its own tmp_dir leaves nothing to do; any other failure raises.
+  defp remove_tmp_dir!(dir) do
+    make_removable!(dir)
+    File.rm_rf!(dir)
+  end
+
+  defp make_removable!(path) do
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :directory, mode: mode}} ->
+        File.chmod!(path, Bitwise.bor(mode, 0o700))
+        path |> File.ls!() |> Enum.each(&make_removable!(Path.join(path, &1)))
+
+      {:ok, _not_a_directory} ->
+        :ok
+
+      {:error, :enoent} ->
+        :ok
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "read file stats", path: path
+    end
   end
 
   @doc "Create the complete production schema for a unit-test database."

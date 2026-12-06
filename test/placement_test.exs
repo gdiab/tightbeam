@@ -1760,7 +1760,7 @@ defmodule Tightbeam.PlacementTest do
     File.mkdir_p!(cli_bin)
 
     # Resolve version-manager shims before the probe uses the fixture HOME.
-    {node, 0} = System.cmd("node", ["-p", "process.execPath"])
+    {node, 0} = Tightbeam.TestIsolation.cmd("node", ["-p", "process.execPath"])
     node = String.trim(node)
     shim = Path.join(cli_bin, "node")
 
@@ -1817,7 +1817,7 @@ defmodule Tightbeam.PlacementTest do
       script =
         "const fs = require('fs'); for (const path of process.argv.slice(1)) console.log(fs.realpathSync(path))"
 
-      {output, 0} = System.cmd(node, ["-e", script] ++ paths)
+      {output, 0} = Tightbeam.TestIsolation.cmd(node, ["-e", script] ++ paths)
       output |> String.split("\n", trim: true) |> Enum.sort()
     end
 

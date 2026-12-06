@@ -263,7 +263,7 @@ defmodule Tightbeam.RecoveryProbeStdinTest do
   end
 
   defp real_node! do
-    {node, 0} = System.cmd("node", ["-p", "process.execPath"])
+    {node, 0} = Tightbeam.TestIsolation.cmd("node", ["-p", "process.execPath"])
     String.trim(node)
   end
 

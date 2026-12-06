@@ -20,7 +20,7 @@ Application.put_env(:tightbeam, :base_dir, base)
 {:ok, _} = Application.ensure_all_started(:crypto)
 
 git = fn args ->
-  {output, 0} = System.cmd("git", args, cd: dir, stderr_to_stdout: true)
+  {output, 0} = Tightbeam.TestIsolation.cmd("git", args, cd: dir, stderr_to_stdout: true)
   String.trim_trailing(output)
 end
 
@@ -110,7 +110,7 @@ cli_env = [{"TIGHTBEAM_URL", "http://127.0.0.1:#{port}"}, {"TIGHTBEAM_TOKEN", fi
 
 cli = fn args, user ->
   {output, status} =
-    System.cmd(binary, args ++ ["--as-user", user],
+    Tightbeam.TestIsolation.cmd(binary, args ++ ["--as-user", user],
       cd: base,
       env: cli_env,
       stderr_to_stdout: true
@@ -172,7 +172,9 @@ case phase do
              "incoming guidance"
 
     {denial, status} =
-      System.cmd(binary, ["identity", "relearn", "--abort", "--as-user", "recovery-reader"],
+      Tightbeam.TestIsolation.cmd(
+        binary,
+        ["identity", "relearn", "--abort", "--as-user", "recovery-reader"],
         cd: base,
         env: cli_env,
         stderr_to_stdout: true
@@ -242,8 +244,15 @@ case phase do
     guidance_choice = Map.fetch!(choices, "guidance/coder.md")
     assert manifest_choice["reason"] == "unknown base"
     assert guidance_choice["reason"] == "unknown base"
-    assert {_, 0} = System.shell(manifest_choice["keepOrganization"], cd: root)
-    assert {_, 0} = System.shell(guidance_choice["acceptProduct"], cd: root)
+
+    assert {_, 0} =
+             Tightbeam.TestIsolation.cmd("sh", ["-c", manifest_choice["keepOrganization"]],
+               cd: root
+             )
+
+    assert {_, 0} =
+             Tightbeam.TestIsolation.cmd("sh", ["-c", guidance_choice["acceptProduct"]], cd: root)
+
     assert Identity.live_revision!(base) == live
     assert call.(["identity", "status"])["resolution"] == result["resolution"]
 

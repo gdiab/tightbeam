@@ -221,7 +221,7 @@ defmodule Tightbeam.RulesBuiltinDefaultTest do
           ["status", "--porcelain"],
           ["reflog", "--all"]
         ] do
-      {out, 0} = System.cmd("git", args, cd: dir)
+      {out, 0} = Tightbeam.TestIsolation.cmd("git", args, cd: dir)
       out
     end
   end

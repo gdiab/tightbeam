@@ -357,7 +357,8 @@ defmodule Tightbeam.PathNotesTest do
   end
 
   defp os_alive?(os_pid),
-    do: match?({_, 0}, System.cmd("kill", ["-0", os_pid], stderr_to_stdout: true))
+    do:
+      match?({_, 0}, Tightbeam.TestIsolation.cmd("kill", ["-0", os_pid], stderr_to_stdout: true))
 
   defp await_gone(os_pid), do: await(fn -> not os_alive?(os_pid) end)
 

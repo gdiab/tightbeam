@@ -142,7 +142,7 @@ defmodule Tightbeam.ArtifactContentFetchTest do
 
     runner = fn argv, collector ->
       send(caller, {:remote_read, argv})
-      System.cmd("sh", ["-c", "printf %s 'remote bytes'"], into: collector)
+      Tightbeam.TestIsolation.cmd("sh", ["-c", "printf %s 'remote bytes'"], into: collector)
     end
 
     assert %{source: "archived_home", verification_status: "match"} =

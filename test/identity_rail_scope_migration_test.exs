@@ -1324,7 +1324,7 @@ defmodule Tightbeam.Identity.RailScopeMigrationTest do
       {"GIT_COMMITTER_EMAIL", "fixture@tightbeam.local"}
     ]
 
-    case System.cmd("git", args, cd: dir, env: env, stderr_to_stdout: true) do
+    case Tightbeam.TestIsolation.cmd("git", args, cd: dir, env: env, stderr_to_stdout: true) do
       {output, 0} -> String.trim(output)
       {output, status} -> raise "git #{Enum.join(args, " ")} failed (#{status}): #{output}"
     end

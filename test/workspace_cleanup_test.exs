@@ -738,7 +738,7 @@ defmodule Tightbeam.WorkspaceCleanupTest do
 
     assert Enum.any?(blockers, &(&1.reason == "archive_move_failed"))
     pid = File.read!(pid_file) |> String.trim()
-    assert {_, status} = System.cmd("kill", ["-0", pid], stderr_to_stdout: true)
+    assert {_, status} = Tightbeam.TestIsolation.cmd("kill", ["-0", pid], stderr_to_stdout: true)
     assert status != 0
     assert File.read!(kept) == "preserve"
   end
@@ -1250,13 +1250,26 @@ defmodule Tightbeam.WorkspaceCleanupTest do
       init_pushed_repo(ctx, "clean")
       File.write!(Path.join(ctx.workspace, "clean/ignored.log"), "ignored")
       File.write!(Path.join(ctx.workspace, "clean/.gitignore"), "ignored.log\n")
-      {_, 0} = System.cmd("git", ["-C", Path.join(ctx.workspace, "clean"), "add", ".gitignore"])
 
       {_, 0} =
-        System.cmd("git", ["-C", Path.join(ctx.workspace, "clean"), "commit", "-qm", "ignore"])
+        Tightbeam.TestIsolation.cmd("git", [
+          "-C",
+          Path.join(ctx.workspace, "clean"),
+          "add",
+          ".gitignore"
+        ])
 
       {_, 0} =
-        System.cmd("git", [
+        Tightbeam.TestIsolation.cmd("git", [
+          "-C",
+          Path.join(ctx.workspace, "clean"),
+          "commit",
+          "-qm",
+          "ignore"
+        ])
+
+      {_, 0} =
+        Tightbeam.TestIsolation.cmd("git", [
           "-C",
           Path.join(ctx.workspace, "clean"),
           "push",
@@ -1401,7 +1414,7 @@ defmodule Tightbeam.WorkspaceCleanupTest do
     test "a bare repository and a clone that pushes to it inside the workdir are both held",
          ctx do
       origin = Path.join(ctx.workspace, "origin.git")
-      {_, 0} = System.cmd("git", ["init", "-q", "--bare", origin])
+      {_, 0} = Tightbeam.TestIsolation.cmd("git", ["init", "-q", "--bare", origin])
       app = init_repo(ctx.workspace, "app")
       git!(app, ["remote", "add", "origin", origin])
       commit(app, "work.txt", "pushed only to a local bare remote")
@@ -1448,7 +1461,7 @@ defmodule Tightbeam.WorkspaceCleanupTest do
 
     test "an absolute local remote resolves symlinks and dot segments before reachability", ctx do
       origin = Path.join(ctx.workspace, "origin.git")
-      {_, 0} = System.cmd("git", ["init", "-q", "--bare", origin])
+      {_, 0} = Tightbeam.TestIsolation.cmd("git", ["init", "-q", "--bare", origin])
       symlink = Path.join(ctx.base, "origin-link")
       File.ln_s!(origin, symlink)
 
@@ -1724,7 +1737,7 @@ defmodule Tightbeam.WorkspaceCleanupTest do
 
   defp git!(repo, args) do
     {_, 0} =
-      System.cmd(
+      Tightbeam.TestIsolation.cmd(
         "git",
         ["-c", "user.name=t", "-c", "user.email=t@example.com", "-C", repo | args],
         stderr_to_stdout: true
@@ -1747,7 +1760,7 @@ defmodule Tightbeam.WorkspaceCleanupTest do
   # A checkout whose only commit is on a remote ref, like a clean clone.
   defp init_pushed_repo(ctx, name) do
     remote = Path.join(ctx.base, "remote-#{name}.git")
-    {_, 0} = System.cmd("git", ["init", "-q", "--bare", remote])
+    {_, 0} = Tightbeam.TestIsolation.cmd("git", ["init", "-q", "--bare", remote])
     repo = init_repo(ctx.workspace, name)
     commit(repo, "tracked.txt", "tracked")
     git!(repo, ["remote", "add", "origin", remote])
