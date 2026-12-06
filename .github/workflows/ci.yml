@@ -261,6 +261,50 @@ jobs:
       - name: mix test and cargo test
         run: scripts/verify_mix.sh
 
+      # Memory limits v1.4 T10: the session launch step with real processes
+      # (Linux only: /proc and oom_score_adj). These steps run even when an
+      # earlier step failed, so a pre-existing suite failure cannot hide them.
+      # Like every test run, cargo test runs inside the test sandbox (F1 r3 L1b;
+      # Step 2 R3 (e)).
+      - name: cargo test (memory guard launch step and root commands)
+        if: ${{ !cancelled() && matrix.name == 'linux' }}
+        run: >-
+          scripts/test_sandbox.sh cargo test --manifest-path cli/Cargo.toml
+          --test memory_guard_step --test memory_guard_root
+
+      # Memory limits v1.4 §8 T1/T2/T15: a real runaway process, contained by
+      # Tightbeam's own limits. Each run sits in a cgroup with a finite memory
+      # limit of its own (6G, no swap), so a failure of Tightbeam's limits can
+      # only end that environment; the tests refuse to start without it. The
+      # cgroup and scope setup happens here, outside the test process; the suite
+      # itself runs unprivileged inside scripts/test_sandbox.sh, which admits the
+      # two containment variables only in their fixed shapes and hands them to
+      # config/test.exs as the retained claim (Step 2 R3 (e)).
+      # watched: a root-owned scope, so nothing is delegated to the gateway.
+      - name: memory containment (watched)
+        if: ${{ !cancelled() && matrix.name == 'linux' }}
+        run: |
+          sudo systemd-run --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 -- \
+            sudo -u "$(id -un)" env PATH="$PATH" HOME="$HOME" MIX_ENV=test \
+              TIGHTBEAM_MEMORY_CONTAINMENT=1 TIGHTBEAM_MEMORY_CONTAINMENT_MODE=watched \
+              bash -c 'cd "$0" && scripts/test_sandbox.sh mix test test/memory_guard_containment_test.exs' "$GITHUB_WORKSPACE"
+
+      # enforced: a cgroup delegated to the runner user the way systemd's
+      # Delegate= with DelegateSubgroup=gateway does (proposal P1): the user owns
+      # the root of the subtree, and the gateway runs in its `gateway` child.
+      - name: memory containment (enforced)
+        if: ${{ !cancelled() && matrix.name == 'linux' }}
+        run: |
+          CG=/sys/fs/cgroup/tb-containment
+          echo "+memory +pids" | sudo tee /sys/fs/cgroup/cgroup.subtree_control
+          sudo mkdir -p "$CG/gateway"
+          echo 6G | sudo tee "$CG/memory.max"
+          echo 0 | sudo tee "$CG/memory.swap.max"
+          sudo chown -R "$(id -u):$(id -g)" "$CG"
+          echo $$ | sudo tee "$CG/gateway/cgroup.procs"
+          TIGHTBEAM_MEMORY_CONTAINMENT=1 TIGHTBEAM_MEMORY_CONTAINMENT_MODE=enforced \
+            scripts/test_sandbox.sh mix test test/memory_guard_containment_test.exs
+
       # Records what a full suite leaves on disk, to size the floor above.
       - name: Disk used by the suite (diagnostic)
         if: always()
