@@ -5785,7 +5785,10 @@ defmodule Tightbeam.Gateway do
 
   defp identity_staleness_owner(txn) do
     txn
-    |> Txn.q("SELECT userId FROM users WHERE isAdmin = 1 ORDER BY createdAt, userId", [])
+    |> Txn.q(
+      "SELECT userId FROM users WHERE isAdmin = 1 AND removedAt IS NULL ORDER BY createdAt, userId",
+      []
+    )
     |> Enum.find_value(fn [owner] ->
       target = Org.personal_session_key(owner)
 

@@ -423,6 +423,13 @@ defmodule Tightbeam.Schema do
   @session_identity_shape "session-identity-v1-0114"
   @closed_assignment_reconciliation_shape "closed-assignment-cannot-proceed-reconciliation-v1-015"
   @artifact_process_attribution_shape "artifact-process-attribution-v1-015"
+  # Carried Stage1 transitions. These remain explicit predecessors of the
+  # later 0.1.17 custody/attest/holder-role chain.
+  @user_removal_shape "user-removal-v1-016"
+  @user_removal_0114_shape "user-removal-v1-0114"
+  @user_removal_015_shape "user-removal-v1-015"
+  @limit_fallback_shape "limit-fallback-v1-016"
+  @limit_fallback_0114_shape "limit-fallback-v1-0114"
   # The 0.1.16 release line stamped artifact process attribution while main
   # stamped session custody, both directly after closed-assignment
   # reconciliation. A database carrying both changes needs its own exact stamp,
@@ -461,6 +468,8 @@ defmodule Tightbeam.Schema do
     @closed_assignment_reconciliation_shape,
     @session_custody_shape,
     @artifact_process_attribution_shape,
+    @user_removal_shape,
+    @limit_fallback_shape,
     @session_custody_artifact_process_shape,
     @attest_lifecycle_actor_shape,
     @holder_role_shape,
@@ -1837,6 +1846,11 @@ defmodule Tightbeam.Schema do
       @session_custody_artifact_process_shape,
       @session_custody_shape,
       @artifact_process_attribution_shape,
+      @user_removal_shape,
+      @limit_fallback_shape,
+      @user_removal_0114_shape,
+      @limit_fallback_0114_shape,
+      @user_removal_015_shape,
       @closed_assignment_reconciliation_shape,
       @session_identity_shape,
       @evidence_release_shape,
@@ -1957,6 +1971,7 @@ defmodule Tightbeam.Schema do
     db = DB.migration_context(db)
     :ok = ensure_stamp_table(db)
     :ok = ensure_fresh_owner_link_origin(db)
+    :ok = adopt_user_removal(db)
     :ok = check_shape(db)
     :ok = preflight_artifact_durability(db)
     :ok = upgrade_o2(db)
@@ -1987,6 +2002,8 @@ defmodule Tightbeam.Schema do
             @closed_assignment_reconciliation_shape,
             @session_custody_shape,
             @artifact_process_attribution_shape,
+            @user_removal_shape,
+            @limit_fallback_shape,
             @session_custody_artifact_process_shape,
             @attest_lifecycle_actor_shape,
             @holder_role_shape,
@@ -2151,6 +2168,9 @@ defmodule Tightbeam.Schema do
     :ok = upgrade_session_identity(db)
     :ok = upgrade_closed_assignment_reconciliation(db)
     :ok = upgrade_artifact_process_attribution(db)
+    :ok = upgrade_user_removal(db)
+    :ok = Tightbeam.OwnerAlerts.ensure_schema(db)
+    :ok = upgrade_limit_fallback(db)
     :ok = Tightbeam.GrantAuth.ensure_schema(db)
     :ok = upgrade_retirement_parent_moves(db)
     :ok = Tightbeam.Retirements.ensure_schema(db)
@@ -2275,7 +2295,11 @@ defmodule Tightbeam.Schema do
                # Artifact process attribution runs earlier in this boot, so a
                # database from either release line arrives here as either the
                # 0.1.16 stamp (custody still to add) or the combined stamp.
-               [[@artifact_process_attribution_shape]] ->
+               [[predecessor]]
+               when predecessor in [
+                      @artifact_process_attribution_shape,
+                      @limit_fallback_shape
+                    ] ->
                  previous_fk_violations =
                    migration_foreign_keys_in_txn(
                      txn,
@@ -2324,7 +2348,7 @@ defmodule Tightbeam.Schema do
                  Txn.q(txn, "UPDATE schema_stamp SET shape=?1,stampedAt=?2 WHERE shape=?3", [
                    @session_custody_artifact_process_shape,
                    System.system_time(:millisecond),
-                   @artifact_process_attribution_shape
+                   predecessor
                  ])
 
                  if Txn.changes(txn) != 1,
@@ -3101,6 +3125,8 @@ defmodule Tightbeam.Schema do
                       @closed_assignment_reconciliation_shape,
                       @session_custody_shape,
                       @artifact_process_attribution_shape,
+                      @user_removal_shape,
+                      @limit_fallback_shape,
                       @session_custody_artifact_process_shape,
                       @attest_lifecycle_actor_shape,
                       @holder_role_shape,
@@ -4170,6 +4196,8 @@ defmodule Tightbeam.Schema do
                  @closed_assignment_reconciliation_shape,
                  @session_custody_shape,
                  @artifact_process_attribution_shape,
+                 @user_removal_shape,
+                 @limit_fallback_shape,
                  @session_custody_artifact_process_shape,
                  @attest_lifecycle_actor_shape,
                  @holder_role_shape,
@@ -4189,6 +4217,8 @@ defmodule Tightbeam.Schema do
           @closed_assignment_reconciliation_shape,
           @session_custody_shape,
           @artifact_process_attribution_shape,
+          @user_removal_shape,
+          @limit_fallback_shape,
           @session_custody_artifact_process_shape,
           @attest_lifecycle_actor_shape,
           @holder_role_shape,
@@ -4285,6 +4315,8 @@ defmodule Tightbeam.Schema do
           @closed_assignment_reconciliation_shape,
           @session_custody_shape,
           @artifact_process_attribution_shape,
+          @user_removal_shape,
+          @limit_fallback_shape,
           @session_custody_artifact_process_shape,
           @attest_lifecycle_actor_shape,
           @holder_role_shape,
@@ -4314,6 +4346,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -5190,6 +5224,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape
@@ -5303,6 +5339,8 @@ defmodule Tightbeam.Schema do
                       @closed_assignment_reconciliation_shape,
                       @session_custody_shape,
                       @artifact_process_attribution_shape,
+                      @user_removal_shape,
+                      @limit_fallback_shape,
                       @session_custody_artifact_process_shape,
                       @attest_lifecycle_actor_shape,
                       @holder_role_shape
@@ -5355,6 +5393,8 @@ defmodule Tightbeam.Schema do
             when shape in [
                    @session_custody_shape,
                    @artifact_process_attribution_shape,
+                   @user_removal_shape,
+                   @limit_fallback_shape,
                    @session_custody_artifact_process_shape,
                    @attest_lifecycle_actor_shape,
                    @holder_role_shape
@@ -5507,6 +5547,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape
@@ -5558,6 +5600,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,
@@ -5678,6 +5722,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -5862,6 +5908,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -6028,6 +6076,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -6441,6 +6491,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -6739,6 +6791,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,
@@ -6875,6 +6929,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -6912,6 +6968,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -7043,6 +7101,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,
@@ -7233,6 +7293,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -8364,6 +8426,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -8410,6 +8474,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -8534,6 +8600,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -8804,6 +8872,8 @@ defmodule Tightbeam.Schema do
              @closed_assignment_reconciliation_shape,
              @session_custody_shape,
              @artifact_process_attribution_shape,
+             @user_removal_shape,
+             @limit_fallback_shape,
              @session_custody_artifact_process_shape,
              @attest_lifecycle_actor_shape,
              @holder_role_shape,
@@ -8838,6 +8908,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,
@@ -8885,6 +8957,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,
@@ -8959,6 +9033,8 @@ defmodule Tightbeam.Schema do
                       @closed_assignment_reconciliation_shape,
                       @session_custody_shape,
                       @artifact_process_attribution_shape,
+                      @user_removal_shape,
+                      @limit_fallback_shape,
                       @session_custody_artifact_process_shape,
                       @attest_lifecycle_actor_shape,
                       @holder_role_shape,
@@ -9023,6 +9099,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,
@@ -9083,6 +9161,252 @@ defmodule Tightbeam.Schema do
     end
   end
 
+  # Admin user removal (cross-line contract v2, art_a823f882). Removal is two
+  # additive nullable users columns; existing users stay active and no row is
+  # rewritten (R4).
+  @users_removal_columns [
+    "removedAt INTEGER",
+    "removedBy TEXT CHECK ((removedAt IS NULL) = (removedBy IS NULL))"
+  ]
+
+  # SQLite appends an ADD COLUMN definition verbatim, so the CHECK that
+  # PRAGMA table_info cannot see is checked in the users table's stored SQL (R6).
+  @users_removal_check "removedBy TEXT CHECK ((removedAt IS NULL) = (removedBy IS NULL))"
+
+  # R2: a database another line migrated to user removal returns to that stamp's
+  # recorded predecessor once its columns validate. This line's chain then runs
+  # unchanged from there, and upgrade_user_removal/1 meets the columns already
+  # present. A 0.1.14 limit-fallback database carries PR622's columns and c1's
+  # objects; both are validated, CHECK texts included, before it returns to
+  # session-identity, and upgrade_limit_fallback/1 later meets the objects
+  # already present (contract v3.1 R2, R8). Any other stamp is left for
+  # check_shape/1 to judge.
+  defp adopt_user_removal(db) do
+    case DB.migration_transaction(
+           db,
+           :user_removal_adoption,
+           [],
+           [],
+           fn txn ->
+             case Txn.q(txn, "SELECT shape FROM schema_stamp") do
+               [[shape]]
+               when shape in [
+                      @user_removal_0114_shape,
+                      @limit_fallback_0114_shape,
+                      @user_removal_015_shape
+                    ] ->
+                 validate_user_removal!(txn)
+
+                 if shape == @limit_fallback_0114_shape,
+                   do: :ok = Tightbeam.LimitFallback.validate_in_txn!(txn)
+
+                 Txn.q(txn, "UPDATE schema_stamp SET shape=?1, stampedAt=?2 WHERE shape=?3", [
+                   user_removal_predecessor(shape),
+                   System.system_time(:millisecond),
+                   shape
+                 ])
+
+                 if Txn.changes(txn) != 1,
+                   do: raise(ShapeError, message: "user removal adoption stamp race")
+
+                 :adopted
+
+               _ ->
+                 :none
+             end
+           end
+         ) do
+      {:ok, _} ->
+        :ok
+
+      {:error, %ShapeError{} = error} ->
+        raise error
+
+      {:error, error} ->
+        raise ShapeError, message: "user removal adoption rolled back: #{inspect(error)}"
+    end
+  end
+
+  defp user_removal_predecessor(@user_removal_0114_shape), do: @session_identity_shape
+  defp user_removal_predecessor(@limit_fallback_0114_shape), do: @session_identity_shape
+
+  defp user_removal_predecessor(@user_removal_015_shape),
+    do: @closed_assignment_reconciliation_shape
+
+  # R1: this line's own step. From the predecessor it adds both columns, or
+  # validates them when an adopted database already carries them; any other
+  # column state refuses and rolls back.
+  defp upgrade_user_removal(db) do
+    case DB.migration_transaction(
+           db,
+           :user_removal,
+           [],
+           [],
+           fn txn ->
+             case Txn.q(txn, "SELECT shape FROM schema_stamp") do
+               [[@artifact_process_attribution_shape]] ->
+                 ensure_user_removal_columns!(txn)
+                 validate_user_removal!(txn)
+
+                 Txn.q(txn, "UPDATE schema_stamp SET shape=?1, stampedAt=?2 WHERE shape=?3", [
+                   @user_removal_shape,
+                   System.system_time(:millisecond),
+                   @artifact_process_attribution_shape
+                 ])
+
+                 if Txn.changes(txn) != 1,
+                   do: raise(ShapeError, message: "user removal stamp race")
+
+                 :ok
+
+               [[shape]] when shape in [@user_removal_shape, @limit_fallback_shape] ->
+                 validate_user_removal!(txn)
+
+               [[shape]]
+               when shape in [
+                      @session_custody_artifact_process_shape,
+                      @attest_lifecycle_actor_shape,
+                      @holder_role_shape
+                    ] ->
+                 # Official 0.1.17 reached these later stamps without the
+                 # carried Stage1 columns. Add them in place while preserving
+                 # that later stamp; a partial or nonexact shape still refuses.
+                 ensure_user_removal_columns!(txn)
+                 validate_user_removal!(txn)
+
+               rows ->
+                 raise ShapeError,
+                   message: "incompatible user removal predecessor: #{inspect(rows)}"
+             end
+           end
+         ) do
+      {:ok, :ok} ->
+        :ok
+
+      {:error, %ShapeError{} = error} ->
+        raise error
+
+      {:error, error} ->
+        raise ShapeError, message: "user removal migration rolled back: #{inspect(error)}"
+    end
+  end
+
+  defp ensure_user_removal_columns!(txn) do
+    case user_removal_columns_present(txn) do
+      [] ->
+        for column <- @users_removal_columns do
+          :ok = Txn.exec(txn, "ALTER TABLE users ADD COLUMN #{column}")
+        end
+
+      ["removedAt", "removedBy"] ->
+        :ok
+
+      present ->
+        raise ShapeError,
+          message: "incompatible user removal columns: #{inspect(present)}"
+    end
+  end
+
+  # The limit-fallback successor (contract c v1.4 c1; cross-line contract v3.1
+  # R7) changes two production tables and adds one: sessions gain the
+  # fallback-off marker and the fallback-active state, attests admit exactly
+  # one process-authored progress shape, and the per-trigger evaluation record
+  # holds the claim hold and the one outcome. Present objects are accepted only
+  # when exact, so an adopted 0.1.14 database is validated, never altered. The
+  # stamp moves with them, so a build that does not know this shape refuses
+  # the database instead of reading it.
+  defp upgrade_limit_fallback(db) do
+    case DB.migration_transaction(
+           db,
+           :limit_fallback,
+           [],
+           ["PRAGMA writable_schema = OFF"],
+           fn txn ->
+             case Txn.q(txn, "SELECT shape FROM schema_stamp") do
+               [[@user_removal_shape]] ->
+                 :ok = Tightbeam.LimitFallback.migrate_in_txn!(txn)
+
+                 Txn.q(txn, "UPDATE schema_stamp SET shape=?1,stampedAt=?2 WHERE shape=?3", [
+                   @limit_fallback_shape,
+                   System.system_time(:millisecond),
+                   @user_removal_shape
+                 ])
+
+                 if Txn.changes(txn) != 1,
+                   do:
+                     raise(ShapeError,
+                       message: "limit fallback migration lost its exact stamp transition"
+                     )
+
+                 :applied
+
+               [[@limit_fallback_shape]] ->
+                 :ok = Tightbeam.LimitFallback.validate_in_txn!(txn)
+                 :ok
+
+               [[shape]]
+               when shape in [
+                      @session_custody_artifact_process_shape,
+                      @attest_lifecycle_actor_shape,
+                      @holder_role_shape
+                    ] ->
+                 # Compose the carried schema onto an already-current 0.1.17
+                 # database without moving its later lineage stamp.
+                 :ok = Tightbeam.LimitFallback.migrate_in_txn!(txn)
+                 :ok
+
+               rows ->
+                 raise ShapeError,
+                   message: "incompatible limit fallback predecessor: #{inspect(rows)}"
+             end
+           end
+         ) do
+      {:ok, :applied} ->
+        Logger.info("database migration limit_fallback committed shape=#{@limit_fallback_shape}")
+        :ok
+
+      {:ok, :ok} ->
+        :ok
+
+      {:error, %ShapeError{} = error} ->
+        raise error
+
+      {:error, error} ->
+        raise ShapeError,
+          message: "limit fallback migration rolled back: #{Exception.message(error)}"
+    end
+  end
+
+  defp user_removal_columns_present(txn) do
+    txn
+    |> Txn.q("PRAGMA table_info(users)")
+    |> Enum.map(&Enum.at(&1, 1))
+    |> Enum.filter(&(&1 in ["removedAt", "removedBy"]))
+    |> Enum.sort()
+  end
+
+  defp validate_user_removal!(txn) do
+    columns = Txn.q(txn, "PRAGMA table_info(users)")
+
+    for {name, type} <- [{"removedAt", "INTEGER"}, {"removedBy", "TEXT"}] do
+      case Enum.find(columns, &(Enum.at(&1, 1) == name)) do
+        [_id, ^name, ^type, 0, nil, 0] -> :ok
+        _ -> raise ShapeError, message: "incompatible user removal column: #{name}"
+      end
+    end
+
+    case Txn.q(txn, "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'") do
+      [[sql]] when is_binary(sql) ->
+        unless String.contains?(sql, @users_removal_check),
+          do: raise(ShapeError, message: "incompatible user removal column: removedBy CHECK")
+
+        :ok
+
+      _ ->
+        raise ShapeError, message: "incompatible user removal table: users"
+    end
+  end
+
   defp upgrade_artifact_process_attribution(db) do
     result =
       DB.migration_transaction(
@@ -9132,6 +9456,8 @@ defmodule Tightbeam.Schema do
             [[shape]]
             when shape in [
                    @artifact_process_attribution_shape,
+                   @user_removal_shape,
+                   @limit_fallback_shape,
                    @session_custody_artifact_process_shape,
                    @attest_lifecycle_actor_shape,
                    @holder_role_shape
@@ -9387,6 +9713,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,
@@ -9443,6 +9771,8 @@ defmodule Tightbeam.Schema do
                     @closed_assignment_reconciliation_shape,
                     @session_custody_shape,
                     @artifact_process_attribution_shape,
+                    @user_removal_shape,
+                    @limit_fallback_shape,
                     @session_custody_artifact_process_shape,
                     @attest_lifecycle_actor_shape,
                     @holder_role_shape,

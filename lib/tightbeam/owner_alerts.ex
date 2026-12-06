@@ -54,6 +54,18 @@ defmodule Tightbeam.OwnerAlerts do
   alias Tightbeam.{DB, EventLog, HarklightSend, HarnessHealth, Id, Org, UserAdmin}
   alias Tightbeam.DB.Txn
 
+  @shape "owner-alerts-v1-0114"
+  # The exact main schema stamps this additive table may be created over. The
+  # 0.1.16 line creates it at user-removal; an already-current 0.1.17 database
+  # may add the carried table while retaining its later holder-role stamp.
+  @schema_predecessors [
+    "user-removal-v1-016",
+    "session-custody-v1-0116",
+    "session-custody-artifact-process-attribution-v1-0117",
+    "attest-lifecycle-actor-v1-0117",
+    "holder-role-provenance-v1-0118"
+  ]
+
   @owner_setting "owner-alerts-user"
   @stall_setting "owner-alert-stall-ms"
   @default_stall_ms 14_400_000
@@ -70,6 +82,178 @@ defmodule Tightbeam.OwnerAlerts do
   # A row withdrawn before delivery does not hold the episode key. Keep this
   # predicate identical across runtime creation and lookup statements.
   @holds_key "NOT (state = 'withdrawn' AND withdrawnAs = 'off')"
+
+  @owner_alerts_table_ddl """
+  CREATE TABLE owner_alerts (
+    alertId           TEXT PRIMARY KEY,
+    kind              TEXT NOT NULL CHECK (kind IN ('usage-limit','stall','model-fallback','memory-pressure','pairing-freeze-lifted','pairing-unfreeze-ignored','recovery-enrolled','admin-recovered','root-recovery-enroll','root-pairing-code','memory-guard-stuck')),
+    dedupeKey         TEXT NOT NULL,
+    ownerUserId       TEXT NOT NULL,
+    originSessionKey  TEXT NOT NULL,
+    sessionKey        TEXT,
+    turnSeq           INTEGER,
+    workItemId        TEXT,
+    anchorAt          INTEGER,
+    title             TEXT NOT NULL CHECK (length(title) > 0),
+    body              TEXT NOT NULL,
+    state             TEXT NOT NULL CHECK (state IN ('pending','sent','withdrawn','undelivered')),
+    withdrawnAs       TEXT CHECK (withdrawnAs IN ('stale','off')),
+    createdAt         INTEGER NOT NULL CHECK (createdAt >= 0),
+    updatedAt         INTEGER NOT NULL CHECK (updatedAt >= 0),
+    opId              TEXT,
+    messageId         TEXT,
+    attempts          INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    firstFailureAt    INTEGER,
+    lastOutcome       TEXT,
+    lastFailureReason TEXT,
+    nextAttemptAt     INTEGER,
+    CHECK ((state = 'pending') = (nextAttemptAt IS NOT NULL)),
+    CHECK ((state = 'withdrawn') = (withdrawnAs IS NOT NULL)),
+    CHECK (state != 'sent' OR (opId IS NOT NULL AND messageId IS NOT NULL)),
+    CHECK (kind != 'usage-limit' OR (sessionKey IS NOT NULL AND turnSeq IS NOT NULL)),
+    CHECK (kind != 'stall' OR (workItemId IS NOT NULL AND anchorAt IS NOT NULL))
+  )
+  """
+
+  @owner_alerts_dedupe_ddl """
+  CREATE UNIQUE INDEX owner_alerts_dedupe ON owner_alerts (dedupeKey) WHERE #{@holds_key}
+  """
+
+  @owner_alerts_pending_ddl """
+  CREATE INDEX owner_alerts_pending ON owner_alerts (state, nextAttemptAt)
+  """
+
+  @owner_alerts_objects [
+    {"table", "owner_alerts", @owner_alerts_table_ddl},
+    {"index", "owner_alerts_dedupe", @owner_alerts_dedupe_ddl},
+    {"index", "owner_alerts_pending", @owner_alerts_pending_ddl}
+  ]
+
+  @migration_stamp_ddl """
+  CREATE TABLE owner_alert_migration (
+    id        INTEGER PRIMARY KEY CHECK (id = 0),
+    shape     TEXT NOT NULL CHECK (shape = '#{@shape}'),
+    appliedAt INTEGER NOT NULL CHECK (appliedAt >= 0)
+  )
+  """
+
+  ## Schema
+
+  @doc "Create the owner-alert table once over the exact current schema, or validate it."
+  @spec ensure_schema(DB.server()) :: :ok
+  def ensure_schema(db \\ DB) do
+    case DB.migration_transaction(db, :owner_alerts, [], [], &migrate_in_txn/1) do
+      {:ok, :applied} ->
+        Logger.info("database migration owner_alerts committed shape=#{@shape}")
+        :ok
+
+      {:ok, :already_applied} ->
+        :ok
+
+      {:error, error} ->
+        raise error
+    end
+  end
+
+  defp migrate_in_txn(%Txn{} = txn) do
+    case Txn.q(
+           txn,
+           "SELECT sql FROM sqlite_master WHERE type='table' AND name='owner_alert_migration'"
+         ) do
+      [] ->
+        migrate_unstamped_in_txn(txn)
+
+      [[sql]] ->
+        unless normalize_schema_sql(sql) == normalize_schema_sql(@migration_stamp_ddl) do
+          raise Tightbeam.Schema.ShapeError,
+            message: "incompatible_owner_alert_migration_ddl: #{inspect(sql)}"
+        end
+
+        case Txn.q(txn, "SELECT id, shape, appliedAt FROM owner_alert_migration") do
+          [[0, @shape, applied_at]] when is_integer(applied_at) and applied_at >= 0 ->
+            validate_applied_shape!(txn)
+            :already_applied
+
+          rows ->
+            raise Tightbeam.Schema.ShapeError,
+              message: "incompatible_owner_alert_migration_stamp: #{inspect(rows)}"
+        end
+
+      rows ->
+        raise Tightbeam.Schema.ShapeError,
+          message: "incompatible_owner_alert_migration_table: #{inspect(rows)}"
+    end
+  end
+
+  defp migrate_unstamped_in_txn(txn) do
+    case Txn.q(txn, "SELECT shape FROM schema_stamp") do
+      [[stamp]] when stamp in @schema_predecessors ->
+        :ok
+
+      rows ->
+        raise Tightbeam.Schema.ShapeError,
+          message: "incompatible_owner_alert_predecessor: #{inspect(rows)}"
+    end
+
+    names = Enum.map(@owner_alerts_objects, fn {_type, name, _sql} -> name end)
+    placeholders = Enum.map_join(1..length(names), ",", &"?#{&1}")
+
+    case Txn.q(
+           txn,
+           "SELECT type, name FROM sqlite_master WHERE name IN (#{placeholders})",
+           names
+         ) do
+      [] ->
+        :ok
+
+      rows ->
+        raise Tightbeam.Schema.ShapeError,
+          message: "incompatible_owner_alerts_unstamped_objects: #{inspect(rows)}"
+    end
+
+    :ok = Txn.exec(txn, @migration_stamp_ddl)
+    Enum.each(@owner_alerts_objects, fn {_type, _name, sql} -> :ok = Txn.exec(txn, sql) end)
+
+    Txn.q(
+      txn,
+      "INSERT INTO owner_alert_migration (id, shape, appliedAt) VALUES (0, ?1, ?2)",
+      [@shape, System.system_time(:millisecond)]
+    )
+
+    if Txn.changes(txn) != 1 do
+      raise Tightbeam.Schema.ShapeError,
+        message: "owner-alert migration lost its exact stamp transition"
+    end
+
+    :applied
+  end
+
+  defp validate_applied_shape!(txn) do
+    Enum.each(@owner_alerts_objects, fn {type, name, expected} ->
+      case Txn.q(txn, "SELECT sql FROM sqlite_master WHERE type = ?1 AND name = ?2", [
+             type,
+             name
+           ]) do
+        [[sql]] when is_binary(sql) ->
+          unless normalize_schema_sql(sql) == normalize_schema_sql(expected) do
+            raise Tightbeam.Schema.ShapeError,
+              message: "incompatible_owner_alerts_schema_object: #{inspect({type, name, sql})}"
+          end
+
+        rows ->
+          raise Tightbeam.Schema.ShapeError,
+            message: "incompatible_owner_alerts_schema_object: #{inspect({type, name, rows})}"
+      end
+    end)
+  end
+
+  defp normalize_schema_sql(sql),
+    do:
+      sql
+      |> String.replace("\"", "")
+      |> String.replace(~r/\s+/, " ")
+      |> String.trim()
+      |> String.trim_trailing(";")
 
   ## Settings
 
