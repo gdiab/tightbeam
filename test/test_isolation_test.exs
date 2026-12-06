@@ -1185,7 +1185,7 @@ defmodule Tightbeam.TestIsolationTest do
     end)
 
     defmodule R3ContainmentStandIn do
-      use ExUnit.Case
+      use ExUnit.Case, async: true
       @moduletag :memory_containment
 
       setup_all do
