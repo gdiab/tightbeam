@@ -1135,7 +1135,7 @@ defmodule Tightbeam.TestIsolationTest do
   # only as a fixed-shape claim in this VM's application environment.
   describe "Step 2 R3: the memory-containment retained claim" do
     @r3_config_child ~S"""
-    [repo] = System.argv()
+    [repo, nested_home] = System.argv()
     config = Config.Reader.read!(Path.join(repo, "config/test.exs"), env: :test, target: :host)
     IO.puts("CLAIM=" <> inspect(get_in(config, [:tightbeam, :memory_containment_claim])))
 
@@ -1149,16 +1149,27 @@ defmodule Tightbeam.TestIsolationTest do
 
     Application.put_all_env(config)
 
-    {nested, 0} =
+    # R3-T3: a nested focused Mix run from this claimed VM, launched as the
+    # suite launches nested Mix runs (conformance_test.exs): through the L3
+    # helper, MIX_ENV=test, a fresh seeded sandbox HOME. Its own config/test.exs
+    # captures any claim before its scrub, so its claim is the witness.
+    {nested, status} =
       Tightbeam.TestIsolation.cmd(
-        "elixir",
+        "mix",
         [
+          "run",
+          "--no-compile",
+          "--no-deps-check",
+          "--no-start",
           "-e",
           ~s|IO.puts("NESTED=" <> inspect({System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT"), System.get_env("TIGHTBEAM_MEMORY_CONTAINMENT_MODE"), Application.get_env(:tightbeam, :memory_containment_claim)}))|
         ],
+        cd: repo,
+        env: [{"MIX_ENV", "test"}, {"HOME", nested_home}],
         stderr_to_stdout: true
       )
 
+    IO.puts("NESTED-STATUS=#{status}")
     IO.write(nested)
     """
 
@@ -1188,6 +1199,46 @@ defmodule Tightbeam.TestIsolationTest do
     ExUnit.run()
     """
 
+    # A fresh sandbox HOME for a nested Mix run, seeded as conformance_test.exs
+    # seeds its nested suites: the Hex archive, rebar3 and the elixir_make cache
+    # from the launcher's seeded home, nothing else.
+    defp nested_home!(label) do
+      home = TestSandboxPreflight.canonical(scratch!(label))
+      seeded = Path.join(TestIsolation.sandbox_root(), "home")
+
+      for source <-
+            Path.wildcard(Path.join(seeded, ".mix/archives/hex-*")) ++
+              Path.wildcard(Path.join(seeded, ".mix/elixir/*/rebar3")) ++
+              Path.wildcard(Path.join(seeded, ".cache/elixir_make")) do
+        target = Path.join(home, Path.relative_to(source, seeded))
+        File.mkdir_p!(Path.dirname(target))
+        File.cp_r!(source, target)
+      end
+
+      home
+    end
+
+    defp nested_mix_claim!(env) do
+      {output, status} =
+        TestIsolation.cmd(
+          "mix",
+          [
+            "run",
+            "--no-compile",
+            "--no-deps-check",
+            "--no-start",
+            "-e",
+            ~s|IO.puts("NESTED=" <> inspect(Application.get_env(:tightbeam, :memory_containment_claim)))|
+          ],
+          cd: TestIsolation.repo(),
+          env: [{"MIX_ENV", "test"}, {"HOME", nested_home!("r3-control-home")} | env],
+          stderr_to_stdout: true
+        )
+
+      assert status == 0, output
+      output
+    end
+
     defp r3_child(script, args, env, label) do
       paths = Enum.flat_map(:code.get_path(), &["-pa", to_string(&1)])
 
@@ -1207,11 +1258,24 @@ defmodule Tightbeam.TestIsolationTest do
       # The launcher's seeded home: config/test.exs copies its build material.
       home = [{"HOME", System.user_home!()}]
 
-      {output, 0} = r3_child(@r3_config_child, [TestIsolation.repo()], home ++ pair, "r3-claim")
+      {output, 0} =
+        r3_child(
+          @r3_config_child,
+          [TestIsolation.repo(), nested_home!("r3-nested-home")],
+          home ++ pair,
+          "r3-claim"
+        )
+
       assert output =~ ~s(CLAIM=%{mode: "enforced"})
       assert output =~ "OS={nil, nil}"
-      # R3-T3: the nested run inherits neither the variables nor the claim.
+      # R3-T3: the nested focused Mix run inherits neither the variables nor the
+      # claim; its own pre-scrub capture found nothing.
+      assert output =~ "NESTED-STATUS=0", output
       assert output =~ "NESTED={nil, nil, nil}"
+
+      # R3-T3 positive control: the same nested Mix run, handed the pair, does
+      # record the claim, so the witness above is not vacuous.
+      assert nested_mix_claim!(pair) =~ ~s(NESTED=%{mode: "enforced"})
 
       assert TestSandboxPreflight.memory_containment_exclusions(%{mode: "enforced"}) == []
 
@@ -1382,6 +1446,68 @@ defmodule Tightbeam.TestIsolationTest do
       # The suite PATH holds config/test.exs's own (uncanonicalised) suite root.
       assert String.trim(out) ==
                Path.join([System.fetch_env!("TIGHTBEAM_TEST_ROOT"), "tripwire-bin", "tightbeam"])
+    end
+
+    # R1-T3, wired (correction of the accepted B2 head's unwired decoy). The
+    # observation entry's real `tightbeam tool-call-observed` is session-only, so
+    # under the hook runner's marker route it can never reach a gateway: there
+    # the only session files are non-JSON declared markers, and a gateway
+    # session refuses with M6. The decoy is therefore wired on F1's gateway
+    # route, Tightbeam.FixtureSession.cmd/3, under a recorded fixture session
+    # naming it. The same entry, the same route and environment, run with the
+    # fixture `tightbeam` (guarded) reaches nothing, and run with the real CLI
+    # (positive control) reaches the decoy.
+    test "R1-T3: the observation entry runs the fixture; the wired decoy proves the real CLI would reach it" do
+      ctx = t4!("r1-t3")
+      decoy = decoy!()
+
+      FixtureSession.write!(Path.join(ctx.s, ".tightbeam-session"), %{
+        url: "http://127.0.0.1:#{decoy.port}",
+        token: "decoy-token",
+        sessionKey: "agent:r1-t3-decoy"
+      })
+
+      fixture_dir = Path.join(ctx.d, "fixture")
+      File.mkdir_p!(fixture_dir)
+      ran = Path.join(fixture_dir, "fixture-ran")
+
+      File.write!(
+        Path.join(fixture_dir, "tightbeam"),
+        "#!/bin/sh\nprintf ran > '#{ran}'\nexit 0\n"
+      )
+
+      File.chmod!(Path.join(fixture_dir, "tightbeam"), 0o755)
+
+      stdin =
+        JSON.encode!(%{
+          "hook_event_name" => "beforeShellExecution",
+          "command" => "tightbeam artifact-record --kind report",
+          "cwd" => ctx.work,
+          "sandbox" => false
+        })
+
+      entry = %{"hooks" => %{"PreToolUse" => [Tightbeam.Rails.observation_entry()]}}
+
+      run = fn compiled ->
+        %{"hooks" => %{"beforeShellExecution" => [%{"command" => command}]}} = compiled
+
+        FixtureSession.cmd("sh", ["-c", "printf '%s' \"$HOOK_STDIN\" | ( #{command} )"],
+          cd: ctx.work,
+          env: [{"HOOK_STDIN", stdin}, {"PATH", FixtureSession.hook_path()}],
+          stderr_to_stdout: true
+        )
+      end
+
+      # Guarded: the entry compiled with the fixture ahead of PATH.
+      {_, 0} = run.(Tightbeam.Harness.CursorRails.compile(entry, path: fixture_dir))
+      assert File.read!(ran) == "ran"
+      Process.sleep(200)
+      assert accepts(decoy) == 0, "the fixture ran, not the real CLI"
+
+      # Positive control: the same entry with the real CLI reaches the decoy.
+      {output, 0} = run.(Tightbeam.Harness.CursorRails.compile(entry))
+      Process.sleep(200)
+      assert accepts(decoy) >= 1, "the decoy is wired: #{output}"
     end
 
     test "T4-a: a decoy above the root is never read" do

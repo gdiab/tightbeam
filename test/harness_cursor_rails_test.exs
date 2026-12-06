@@ -432,7 +432,6 @@ defmodule Tightbeam.Harness.CursorRailsTest do
       File.write!(fixture, "#!/bin/sh\nprintf ran > '#{ran}'\nexit 0\n")
       File.chmod!(fixture, 0o755)
       on_exit(fn -> File.rm_rf!(fixture_dir) end)
-      decoy = decoy_listener!()
 
       # observation_entry rides in hook_settings; isolate it by matcher/shape.
       %{"hooks" => %{"PreToolUse" => entries}} = Rails.hook_settings(:cursor)
@@ -455,38 +454,11 @@ defmodule Tightbeam.Harness.CursorRailsTest do
       assert run_hook(observation, shell_stdin("tightbeam artifact-record --kind report")) ==
                %{"permission" => "allow"}
 
-      # R1-T3: the fixture ran, and nothing reached a gateway.
+      # R1-T3: the fixture ran. The wired decoy and its positive control are in
+      # test_isolation_test.exs ("R1-T3: the observation entry runs the fixture;
+      # the wired decoy ..."): under this marker route the real CLI's
+      # session-only tool-call-observed has no session to reach a gateway with.
       assert File.read!(ran) == "ran"
-      Process.sleep(200)
-      assert :counters.get(decoy, 1) == 0
-    end
-  end
-
-  # A test-owned loopback listener that counts TCP accepts (F1's decoy pattern).
-  defp decoy_listener! do
-    {:ok, listen} =
-      :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}, reuseaddr: true])
-
-    counter = :counters.new(1, [])
-    acceptor = spawn(fn -> accept_loop(listen, counter) end)
-
-    on_exit(fn ->
-      Process.exit(acceptor, :kill)
-      :gen_tcp.close(listen)
-    end)
-
-    counter
-  end
-
-  defp accept_loop(listen, counter) do
-    case :gen_tcp.accept(listen) do
-      {:ok, socket} ->
-        :counters.add(counter, 1, 1)
-        :gen_tcp.close(socket)
-        accept_loop(listen, counter)
-
-      {:error, _} ->
-        :ok
     end
   end
 
