@@ -1,7 +1,7 @@
 defmodule GatewayHarnessRefusal do
   import ExUnit.Assertions
 
-  alias Tightbeam.{Acp.Adapter, Gateway, Model, ModelCatalog, Org, Rules}
+  alias Tightbeam.{Acp.Adapter, Gateway, Model, ModelCatalog, Org, Rules, TestDevices}
   alias Tightbeam.ClientE2E.SimClient
   alias Tightbeam.GatewayTurnFixture.CoordinatorStub
   alias Tightbeam.Wire.Router
@@ -61,10 +61,13 @@ defmodule GatewayHarnessRefusal do
 
       {:ok, {_address, port}} = ThousandIsland.listener_info(server)
 
+      george = TestDevices.paired!(db, "george", admin: true, device_id: "george-phone")
+      {code, _record} = TestDevices.issue_code!(db, george)
+
       {:ok, device} =
         SimClient.pair("127.0.0.1", port,
           device_id: "context-refusal-device",
-          claimed_name: "Fixture"
+          claimed_name: "Fixture #{code}"
         )
 
       {:ok, client} =
@@ -154,6 +157,7 @@ defmodule GatewayHarnessRefusal do
     {:ok, _episodes} = Tightbeam.RailEpisodes.start_link(name: Tightbeam.RailEpisodes)
     {:ok, _observations} = Tightbeam.TurnObservations.start_link(name: Tightbeam.TurnObservations)
     {:ok, _hub} = Tightbeam.Firehose.Hub.start_link(name: Tightbeam.Firehose.Hub)
+    {:ok, _pairing} = Tightbeam.PairingAdmission.start_link(name: Tightbeam.PairingAdmission)
 
     {:ok, catalog} =
       ModelCatalog.start_link(

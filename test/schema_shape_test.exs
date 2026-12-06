@@ -897,6 +897,7 @@ defmodule Tightbeam.SchemaShapeTest do
     db: db
   } do
     assert :ok = load_admission_fixture(db)
+    :ok = Tightbeam.SchemaShapeRuntimeFixture.add_user_removal_columns!(db)
 
     assert {:ok, _} =
              DB.query(

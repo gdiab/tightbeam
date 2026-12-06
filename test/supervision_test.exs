@@ -181,7 +181,12 @@ defmodule Tightbeam.SupervisionTest do
         origin: "agent:holder",
         principal: {:session, ctx.holder.session_key},
         session_key: ctx.holder.session_key,
-        params: %{prompt: "pick the card back up", after_ms: 60_000, assignment_id: card.id}
+        params: %{
+          prompt: "pick the card back up",
+          after_ms: 60_000,
+          assignment_id: card.id,
+          wait_reason: "Waiting to resume the standing fixture card"
+        }
       })
 
     assert is_binary(continuation.wake_id)

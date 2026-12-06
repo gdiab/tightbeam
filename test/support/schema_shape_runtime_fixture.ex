@@ -165,6 +165,18 @@ defmodule Tightbeam.SchemaShapeRuntimeFixture do
     :ok
   end
 
+  # Brings a synthetic users table created by Devices.ensure_schema/1 alone to
+  # the current shape: the two nullable columns the user-removal migration adds.
+  def add_user_removal_columns!(db) do
+    assert :ok =
+             DB.execute(db, """
+             ALTER TABLE users ADD COLUMN removedAt INTEGER;
+             ALTER TABLE users ADD COLUMN removedBy TEXT CHECK ((removedAt IS NULL) = (removedBy IS NULL));
+             """)
+
+    :ok
+  end
+
   def run!(proof, opts) do
     tmp = Path.join(System.tmp_dir!(), "schema-shape-cold-#{System.unique_integer([:positive])}")
     File.mkdir_p!(tmp)

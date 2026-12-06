@@ -1,6 +1,8 @@
 defmodule Tightbeam.DistributionBootstrapTest do
   use ExUnit.Case, async: true
 
+  @moduletag :tmp_dir
+
   alias Tightbeam.DistributionBootstrap
 
   @node :"tightbeam_gateway@127.0.0.1"

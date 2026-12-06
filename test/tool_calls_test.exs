@@ -39,6 +39,8 @@ defmodule Tightbeam.ToolCallsTest do
         "tool_calls_predecessor_51de4df3",
         "cbd036156edb64eec721bc1cbde4800f0cfc5c9c672d34a9284ad487f8199d91"
       )
+
+      :ok = Tightbeam.SchemaShapeRuntimeFixture.add_user_removal_columns!(db)
     else
       :ok = ensure_all_schemas(db)
     end
