@@ -806,7 +806,7 @@ defmodule Tightbeam.CliIntegrationTest do
     reason = "Waiting for the external deadline"
 
     {refusal, 1} =
-      Tightbeam.TestIsolation.cmd(
+      Tightbeam.FixtureSession.cmd(
         ctx.binary,
         [
           "wake",
@@ -1274,7 +1274,7 @@ defmodule Tightbeam.CliIntegrationTest do
     put_cache.("testhost", complete_cache)
 
     list = fn ->
-      assert {output, 0} = Tightbeam.TestIsolation.cmd(ctx.binary, ["list"], cd: ctx.workdir)
+      assert {output, 0} = Tightbeam.FixtureSession.cmd(ctx.binary, ["list"], cd: ctx.workdir)
       assert_receive {:cli_call, %{verb: "inspect"}}
       JSON.decode!(output)
     end
@@ -1414,7 +1414,7 @@ defmodule Tightbeam.CliIntegrationTest do
     digest = :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
 
     {recorded, 0} =
-      Tightbeam.TestIsolation.cmd(
+      Tightbeam.FixtureSession.cmd(
         ctx.binary,
         [
           "artifact-record",
@@ -1440,7 +1440,7 @@ defmodule Tightbeam.CliIntegrationTest do
     assert recorded["contentSha256"] == digest
 
     {fetched, 0} =
-      Tightbeam.TestIsolation.cmd(ctx.binary, ["artifact-content-fetch", recorded["artifactId"]],
+      Tightbeam.FixtureSession.cmd(ctx.binary, ["artifact-content-fetch", recorded["artifactId"]],
         cd: ctx.workdir,
         stderr_to_stdout: true
       )
@@ -1461,7 +1461,7 @@ defmodule Tightbeam.CliIntegrationTest do
              File.read!(Path.join(ctx.workdir, relative_path))
 
     {output, status} =
-      Tightbeam.TestIsolation.cmd(
+      Tightbeam.FixtureSession.cmd(
         ctx.binary,
         [
           "artifact-record",
@@ -1487,7 +1487,7 @@ defmodule Tightbeam.CliIntegrationTest do
     File.write!(capture_path, "actual bytes")
 
     {output, status} =
-      Tightbeam.TestIsolation.cmd(
+      Tightbeam.FixtureSession.cmd(
         ctx.binary,
         [
           "artifact-record",
@@ -1512,7 +1512,7 @@ defmodule Tightbeam.CliIntegrationTest do
 
   test "artifact file capture refuses conflicting content before dispatch", ctx do
     {output, status} =
-      Tightbeam.TestIsolation.cmd(
+      Tightbeam.FixtureSession.cmd(
         ctx.binary,
         [
           "artifact-record",
@@ -1544,7 +1544,7 @@ defmodule Tightbeam.CliIntegrationTest do
 
     for path <- [missing_path, unreadable_path] do
       {output, status} =
-        Tightbeam.TestIsolation.cmd(
+        Tightbeam.FixtureSession.cmd(
           ctx.binary,
           [
             "artifact-record",
@@ -1581,7 +1581,7 @@ defmodule Tightbeam.CliIntegrationTest do
       })
 
     run = fn args ->
-      Tightbeam.TestIsolation.cmd(ctx.binary, args, cd: ctx.workdir, stderr_to_stdout: true)
+      Tightbeam.FixtureSession.cmd(ctx.binary, args, cd: ctx.workdir, stderr_to_stdout: true)
     end
 
     record = [
@@ -3422,7 +3422,7 @@ defmodule Tightbeam.CliIntegrationTest do
     work_id = JSON.decode!(assigned)["id"]
 
     {accepted, accepted_status} =
-      Tightbeam.TestIsolation.cmd(ctx.binary, ["attest", work_id, "--kind", "completion"],
+      Tightbeam.FixtureSession.cmd(ctx.binary, ["attest", work_id, "--kind", "completion"],
         cd: coder_dir,
         stderr_to_stdout: true
       )
@@ -4097,7 +4097,7 @@ defmodule Tightbeam.CliIntegrationTest do
     Org.set_host(ctx.db, ctx.session.session_key, Tightbeam.Placement.local_host_name())
 
     {catchup_output, 0} =
-      Tightbeam.TestIsolation.cmd(ctx.binary, ["harklight-briefings-catchup"],
+      Tightbeam.FixtureSession.cmd(ctx.binary, ["harklight-briefings-catchup"],
         cd: ctx.workdir,
         stderr_to_stdout: true
       )
