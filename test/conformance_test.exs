@@ -542,7 +542,7 @@ defmodule Tightbeam.ConformanceSupport do
     end)
 
     Rails.load!(base)
-    File.write!(Path.join(base, ".tightbeam-session"), "fixture-session")
+    Tightbeam.FixtureSession.declare_marker!(base, "fixture-session")
 
     File.write!(
       Path.join(base, Rails.session_scope_filename()),
@@ -583,7 +583,6 @@ defmodule Tightbeam.ConformanceSupport do
   defp run_hook(entry, input, cwd) do
     [%{"command" => command}] = entry["hooks"]
     ensure_real_rail_exec!()
-    cli_dir = Path.expand("../cli/target/release", __DIR__)
 
     hook_input =
       case decode_hook_event(input) do
@@ -600,15 +599,10 @@ defmodule Tightbeam.ConformanceSupport do
           |> JSON.encode!()
       end
 
+    # Step 2 amendment 2 (C-R2): the one hook runner, on the marker route.
     {output, status} =
-      Tightbeam.TestIsolation.cmd(
-        "sh",
-        ["-c", "printf '%s' \"$TB_CONFORMANCE_INPUT\" | " <> command],
-        cd: cwd,
-        env: [
-          {"TB_CONFORMANCE_INPUT", hook_input},
-          {"PATH", cli_dir <> ":" <> System.get_env("PATH", "")}
-        ],
+      Tightbeam.CursorHookRunner.run("printf '%s' \"$HOOK_STDIN\" | " <> command, cwd,
+        hook_stdin: hook_input,
         stderr_to_stdout: true
       )
 
@@ -638,7 +632,7 @@ defmodule Tightbeam.ConformanceSupport do
 
       unmatched_cwd = Path.join(base, "other-session")
       File.mkdir_p!(unmatched_cwd)
-      File.write!(Path.join(unmatched_cwd, ".tightbeam-session"), "other-fixture-session")
+      Tightbeam.FixtureSession.declare_marker!(unmatched_cwd, "other-fixture-session")
 
       File.write!(
         Path.join(unmatched_cwd, Rails.session_scope_filename()),
@@ -656,6 +650,28 @@ defmodule Tightbeam.ConformanceSupport do
 
       assert unmatched_status == 0
       assert unmatched_output == ""
+    after
+      File.rm_rf!(base)
+      :persistent_term.erase(Rails)
+    end
+  end
+
+  # Step 2 amendment 2 (C-R2), review N1: at this site an undeclared marker
+  # still refuses (M2) before any hook runs.
+  def assert_undeclared_marker_refused(root) do
+    {[entry | _], base} = compiled_shipped_entries(root)
+
+    try do
+      undeclared = Path.join(base, "undeclared")
+      File.mkdir_p!(undeclared)
+      File.write!(Path.join(undeclared, ".tightbeam-session"), "fixture-session")
+
+      error =
+        assert_raise Tightbeam.TestIsolation.Refusal, fn ->
+          run_hook(entry, "git stash push", undeclared)
+        end
+
+      assert error.message =~ "is not a declared fixture marker"
     after
       File.rm_rf!(base)
       :persistent_term.erase(Rails)
@@ -2861,6 +2877,10 @@ defmodule Tightbeam.ConformanceTest do
 
   test "c1 rail scope uses the current hook event cwd archetype" do
     Corpus.assert_session_scope_invocation(@root)
+  end
+
+  test "c1 hook runner refuses an undeclared marker" do
+    Corpus.assert_undeclared_marker_refused(@root)
   end
 
   test "containment dependencies are named and green" do
