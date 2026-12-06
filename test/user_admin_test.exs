@@ -137,20 +137,32 @@ defmodule Tightbeam.UserAdminTest do
 
     test "no device of the removed user authenticates or obtains a token", ctx do
       assert Devices.by_token(ctx.db, ctx.guest_device.token) == nil
-      assert {:refused, "user_removed"} = pair(ctx.db, "guest-dev", "guest")
-      assert {:refused, "user_removed"} = pair(ctx.db, "guest-new-dev", "guest")
+      # Stage 1: pairing is one-time-code only, so an uncoded pair_request obtains
+      # no token, and no code can be issued for the removed user to pair with.
+      assert {:refused, "pairing_code_required", _} = real_pair(ctx.db, "guest-dev", "guest")
+      assert {:refused, "pairing_code_required", _} = real_pair(ctx.db, "guest-new-dev", "guest")
+      assert Devices.by_id(ctx.db, "guest-new-dev") == nil
+
+      call =
+        Tightbeam.TestDevices.device_call(ctx.admin_device, %{verb: "approve-device", params: %{}})
+
+      assert %{code: "user_removed"} = Tightbeam.DeviceLifecycle.issue_code(ctx.db, call, "guest")
+
+      refute_received {:tightbeam_ephemeral, _}
+      assert {:ok, [[0]]} = DB.query(ctx.db, "SELECT COUNT(*) FROM pairing_codes")
       assert Devices.by_id(ctx.db, "guest-new-dev") == nil
       assert Devices.by_id(ctx.db, "guest-dev").user_removed
     end
 
     test "writes naming the removed user are refused and write nothing", ctx do
-      assert {:pending, _} = pair(ctx.db, "other-dev", "other")
       before = users_table(ctx.db)
 
+      # Stage 1: approve-device issues a pairing code for the named user; with no
+      # freeze left, naming the removed user is refused user_removed like the rest.
       for {verb, params} <- [
             {"add-user", %{user_id: "guest", is_admin: false}},
             {"promote-user", %{user_id: "guest", is_admin: true}},
-            {"approve-device", %{device_id: "other-dev", user_id: "guest"}}
+            {"approve-device", %{user_id: "guest"}}
           ] do
         assert {:error, %{code: "user_removed", message: message}} =
                  run(ctx, verb, "admin", params)
@@ -159,7 +171,8 @@ defmodule Tightbeam.UserAdminTest do
       end
 
       assert users_table(ctx.db) == before
-      assert Devices.by_id(ctx.db, "other-dev").status == "pending"
+      refute_received {:tightbeam_ephemeral, _}
+      assert {:ok, [[0]]} = DB.query(ctx.db, "SELECT COUNT(*) FROM pairing_codes")
     end
 
     test "a stored admin bit confers no standing once removed", ctx do
@@ -244,11 +257,13 @@ defmodule Tightbeam.UserAdminTest do
           Map.update!(ctx.handlers, verb, fn writer ->
             fn call ->
               assert %{user: %{"state" => "removed"}} =
-                       UserAdmin.remove(ctx.db, %{
-                         principal: {:user, "admin"},
-                         origin: "user:admin",
-                         params: %{user_id: user}
-                       })
+                       UserAdmin.remove(
+                         ctx.db,
+                         Tightbeam.TestDevices.device_call(ctx.admin_device, %{
+                           verb: "remove-user",
+                           params: %{user_id: user}
+                         })
+                       )
 
               writer.(call)
             end
@@ -357,7 +372,8 @@ defmodule Tightbeam.UserAdminTest do
 
       before = users_table(ctx.db)
 
-      assert {:error, %{code: "forbidden"}} =
+      # Core fix (A) C2/C5: a process is not an admin-paired device.
+      assert {:error, %{code: "user_authentication_required"}} =
                Dispatch.dispatch(ctx.db, ctx.handlers, process_call)
 
       assert {:error, %{code: "user_not_found"}} =
@@ -446,18 +462,31 @@ defmodule Tightbeam.UserAdminTest do
     end
   end
 
+  # Core fix (A): user administration comes from the acting user's own paired
+  # device, so a synthetic actor with a device acts through it.
   defp run(ctx, verb, actor, params) do
-    Dispatch.dispatch(ctx.db, ctx.handlers, %{
-      verb: verb,
-      origin: "user:#{actor}",
-      session_key: nil,
-      principal: {:user, actor},
-      params: params
+    call = %{verb: verb, origin: "user:#{actor}", session_key: nil, params: params}
+
+    call =
+      case Map.get(%{"admin" => ctx[:admin_device], "guest" => ctx[:guest_device]}, actor) do
+        nil -> Map.put(call, :principal, {:user, actor})
+        device -> Tightbeam.TestDevices.device_call(device, call)
+      end
+
+    Dispatch.dispatch(ctx.db, ctx.handlers, call)
+  end
+
+  defp real_pair(db, device_id, claimed_name) do
+    Devices.pair(db, %{
+      device_id: device_id,
+      claimed_name: claimed_name,
+      platform: nil,
+      model: nil
     })
   end
 
   defp pair(db, device_id, claimed_name) do
-    Devices.pair(db, %{
+    Tightbeam.TestDevices.pair(db, %{
       device_id: device_id,
       claimed_name: claimed_name,
       platform: nil,
