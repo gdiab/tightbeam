@@ -89,20 +89,27 @@ jobs:
         shell: bash
         run: test "$(git rev-parse HEAD)" = "$CI_SOURCE_SHA"
 
-      - name: Require a fixture for the latest published release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify the exact published predecessor fixture
         shell: bash
         run: |
           set -euo pipefail
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)\+[0-9]+$ ]]
-          if (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] == 1 && BASH_REMATCH[3] < 17 )); then
-            exit 0
+          fixture_tag='v0.1.17+5741'
+          fixture_identity='0.1.17+5505'
+          fixture_sha256='cb7058bde5e063362d2b9539a9b358bf6366de0ef22e27ffab5cf17e1dba7694'
+          fixture_url='https://raw.githubusercontent.com/clickety-clacks/tightbeam/refs/tags/v0.1.17%2B5741/test/fixtures/releases/0.1.17%2B5505.sql'
+          fixture="test/fixtures/releases/$fixture_identity.sql"
+          fetched=$(mktemp)
+          trap 'rm -f "$fetched"' EXIT
+
+          curl --fail --location --proto '=https' --tlsv1.2 \
+            --output "$fetched" "$fixture_url"
+          actual_sha256=$(shasum -a 256 "$fetched" | awk '{print $1}')
+          if [ "$actual_sha256" != "$fixture_sha256" ]; then
+            echo "::error::Published fixture checksum mismatch: $actual_sha256"
+            exit 1
           fi
-          fixture="test/fixtures/releases/${tag#v}.sql"
-          if [ ! -s "$fixture" ]; then
-            echo "::error::Latest stable release $tag has no database fixture ($fixture)"
+          if ! cmp -s "$fetched" "$fixture"; then
+            echo "::error::Checked-in $fixture differs from the fixture published in $fixture_tag"
             exit 1
           fi
 
