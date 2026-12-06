@@ -61,12 +61,27 @@ jobs:
           mkdir -p "$ROOT/bin"
           install -m 0755 cli/target/release/tightbeam "$ROOT/bin/tightbeam"
 
-      - name: Compile the base-preparation script's environment
+      # The test environment's isolation (config/test.exs) builds offline against a
+      # copy of this runner's Cargo registry, so the native extensions' locked
+      # dependencies must be present before that compile, as ci.yml's earlier
+      # non-test `mix compile` leaves them. Fetch exactly the locked crates here, in
+      # preparation; the test-environment compile itself stays offline.
+      - name: Fetch the native extensions' locked crates (preparation, before offline compile)
+        run: |
+          cargo fetch --locked --manifest-path native/topline_unicode/Cargo.toml
+          cargo fetch --locked --manifest-path native/tightbeam_native/Cargo.toml
+
+      # F1 r3 erratum 3: every MIX_ENV=test evaluation runs inside the test
+      # sandbox. mix deps.get runs first in the default environment (it fetches
+      # every environment's dependencies without evaluating config/test.exs); the
+      # test-environment compile then runs inside scripts/test_sandbox.sh.
+      - name: Fetch Mix dependencies (default environment, before the sandbox)
+        run: mix deps.get
+
+      - name: Compile the base-preparation script's environment (inside the test sandbox)
         env:
           MIX_ENV: test
-        run: |
-          mix deps.get
-          mix compile
+        run: scripts/test_sandbox.sh mix compile
 
       - name: Create tbowner (the database owner) and tbprobe (no sudoers entry)
         run: |
@@ -85,7 +100,7 @@ jobs:
         env:
           MIX_ENV: test
         run: |
-          mix run scripts/root_admin_evidence.exs prepare "$ROOT"
+          scripts/test_sandbox.sh mix run scripts/root_admin_evidence.exs prepare "$ROOT"
           sudo chown -R tbowner:tbowner "$ROOT/base"
           echo "OWNER_UID=$(id -u tbowner)" >> "$GITHUB_ENV"
           echo "OWNER_GID=$(id -g tbowner)" >> "$GITHUB_ENV"

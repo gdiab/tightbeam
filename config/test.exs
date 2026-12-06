@@ -1,5 +1,17 @@
 import Config
 
+# F1 (wi_34a7be66) erratum 2 C6 and erratum 3: Mix evaluates this file for every
+# MIX_ENV=test command, so the sandbox preflight is its first executable code,
+# before the setup below copies anything or launches rustc. It refuses unless
+# scripts/test_sandbox.sh built the sandbox this VM booted in, and records the
+# validated marker for test_helper.exs's second check. There is no switch.
+# The module is loaded from its test/support source here and unloaded again,
+# so the test build compiles it afresh (the recorded marker is kept).
+Code.require_file("../test/support/test_sandbox_preflight.ex", __DIR__)
+Tightbeam.TestSandboxPreflight.enforce!(Path.expand("..", __DIR__), :first)
+:code.delete(Tightbeam.TestSandboxPreflight)
+:code.purge(Tightbeam.TestSandboxPreflight)
+
 source_tool_home = System.fetch_env!("HOME")
 source_path = System.fetch_env!("PATH")
 source_cargo_home = System.get_env("CARGO_HOME", Path.join(source_tool_home, ".cargo"))
@@ -27,7 +39,10 @@ System.put_env("TMPDIR", suite_tmp)
 # shell that launched it. Keep every implicit home/base lookup inside the suite
 # root, and put fail-closed tripwires ahead of installed CLIs on PATH. Tripwires
 # record only the executable name: arguments may contain credentials.
+# F1 erratum 2 C9 (1): the scrub exempts exactly the launcher's sandbox marker,
+# which test_helper.exs re-checks after this setup.
 for name <- System.get_env() |> Map.keys(),
+    name != "TIGHTBEAM_TEST_SANDBOX",
     String.starts_with?(name, "TIGHTBEAM_") or
       String.starts_with?(name, "RELEASE_") or
       String.ends_with?(name, "_API_KEY") or
@@ -107,9 +122,22 @@ unless File.dir?(source_cargo_registry) do
   raise "test isolation requires an installed Cargo registry cache"
 end
 
-isolated_cargo_home = Path.join(home, ".cargo")
-File.mkdir_p!(isolated_cargo_home)
-copy_tool_dir!.(source_cargo_registry, Path.join(isolated_cargo_home, "registry"))
+# F1 erratum 2 C15: scripts/test_sandbox.sh provides one Cargo home per run, a
+# read-only regular-file copy of the registry and git caches under the sandbox.
+# Use it in place rather than copying it a second time; only a run outside the
+# launcher (which the preflight refuses) would fall through to a copy.
+sandbox_root = System.get_env("TIGHTBEAM_TEST_SANDBOX")
+
+isolated_cargo_home =
+  if is_binary(sandbox_root) and
+       String.starts_with?(Path.expand(source_cargo_home), Path.expand(sandbox_root) <> "/") do
+    Path.expand(source_cargo_home)
+  else
+    target = Path.join(home, ".cargo")
+    File.mkdir_p!(target)
+    copy_tool_dir!.(source_cargo_registry, Path.join(target, "registry"))
+    target
+  end
 
 # Nested test builds use the already-installed Rust toolchain directly. The
 # wrappers keep rustup and Cargo homes synthetic, and offline mode makes a
@@ -176,6 +204,12 @@ System.put_env("PATH", Enum.join([fixture_bin, tool_bin, bin, source_path], ":")
 config :tightbeam,
        :base_dir,
        base
+
+# Review att_71361b76: every test-environment build (which now always runs inside
+# scripts/test_sandbox.sh, erratum 3) builds exqlite from its vendored SQLite
+# source, so elixir_make's precompiled-NIF downloader is never invoked, cache or
+# no cache. config/config.exs already does this for nested builds.
+config :exqlite, force_build: true
 
 config :tightbeam, :autostart, false
 config :tightbeam, :coordinator_hold_decisions_enabled, false
