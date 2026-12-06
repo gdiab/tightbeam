@@ -258,7 +258,7 @@ defmodule Tightbeam.CoordinatorHoldDecisionsTest do
              "harness" => "claude",
              "host" => "build-host",
              "outcome" => "failed",
-             "providerResponse" => provider_answer
+             "providerResponse" => nil
            }
 
     assert_no_notifications(ctx)
@@ -386,10 +386,23 @@ defmodule Tightbeam.CoordinatorHoldDecisionsTest do
   test "the supported retry ruling succeeds if the route recovered after filing", ctx do
     load_recovery_policy(ctx)
     session(ctx.db, @main, "generic", "build-host")
-    _incident = account_hold(ctx)
+    incident = account_hold(ctx)
     assert reconcile(ctx) == nil
     assert [%{id: id, options: [@wait, @retry]}] = requests(ctx)
     assert :ok = HarnessProcess.complete_park(ctx.db, @park)
+
+    assert {:resolved, %{id: ^incident}} =
+             HarnessHealth.resolve(ctx.db, %{
+               correlation_id: "fixture-recovered-after-filing",
+               harness: "claude",
+               host: "build-host",
+               failure_class: "rate-limit-dead",
+               session_key: @main,
+               assignment_id: nil,
+               observed_at: @at + 1,
+               cause: "fixture normal turn delivered",
+               principal: "process:tightbeam"
+             })
 
     assert %{status: "ruled", context: %{"retryStatus" => summary}} =
              rule(ctx, id, @retry["label"])
