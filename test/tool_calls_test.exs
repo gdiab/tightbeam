@@ -45,13 +45,20 @@ defmodule Tightbeam.ToolCallsTest do
       :ok = ensure_all_schemas(db)
     end
 
-    {:paired, device} =
-      Tightbeam.TestDevices.pair(db, %{
-        device_id: "tool-calls-device",
-        claimed_name: "Test Device",
-        platform: nil,
-        model: nil
-      })
+    device =
+      if context[:historical_messages] do
+        seed_historical_device(db, "tool-calls-device", "Test Device")
+      else
+        {:paired, device} =
+          Tightbeam.TestDevices.pair(db, %{
+            device_id: "tool-calls-device",
+            claimed_name: "Test Device",
+            platform: nil,
+            model: nil
+          })
+
+        device
+      end
 
     session =
       if context[:historical_messages] do
@@ -137,6 +144,42 @@ defmodule Tightbeam.ToolCallsTest do
       anchor: prompt_message.seq,
       prompt_message_id: prompt_message.id
     }
+  end
+
+  # The pinned predecessor predates GrantAuth's tokenCollected column and the
+  # Stage1 pairing ceremony. Seed exactly its paired-device row shape; the
+  # migration under test owns adding and backfilling tokenCollected later.
+  defp seed_historical_device(db, device_id, claimed_name) do
+    user_id = "test-device"
+    created_at = System.system_time(:millisecond)
+    token = Tightbeam.TestDevices.fixture_token(device_id)
+
+    {:ok, _} =
+      DB.query(
+        db,
+        "INSERT INTO users (userId, isAdmin, createdAt) VALUES (?1, 1, ?2)",
+        [user_id, created_at]
+      )
+
+    {:ok, _} =
+      DB.query(
+        db,
+        """
+        INSERT INTO devices
+          (deviceId, userId, claimedName, status, token, platform, model, createdAt)
+        VALUES (?1, ?2, ?3, 'allowlisted', ?4, NULL, NULL, ?5)
+        """,
+        [device_id, user_id, claimed_name, token, created_at]
+      )
+
+    {:ok, _} =
+      DB.query(
+        db,
+        "INSERT INTO device_versions (deviceId, rowVersion) VALUES (?1, ?2)",
+        [device_id, created_at]
+      )
+
+    Devices.by_id(db, device_id)
   end
 
   test "persists the start and terminal update and shares exact REST and Firehose item bytes",
