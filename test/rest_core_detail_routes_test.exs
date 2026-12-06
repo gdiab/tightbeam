@@ -4038,6 +4038,11 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
   end
 
   test "creator-scoped list reports only running turns attributed to its items", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(
+      ctx.base_dir,
+      Map.keys(Gateway.handlers(%{db: ctx.db}))
+    )
+
     creator = ctx.admin_session.session_key
     owner = ctx.admin_device.user_id
     id = ctx.work_item.id
