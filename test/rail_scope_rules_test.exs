@@ -355,6 +355,7 @@ defmodule Tightbeam.RailScopeRulesTest do
       [[policy]]
       name = "policy-omits-archetypes"
       purpose = "attest-file-effect-evidence"
+      evidence_memento = "example/evidence"
       when = [{ fact = "assignment.effect_kind", op = "eq", value = "live_mutation" }]
 
       [[policy]]
@@ -362,6 +363,14 @@ defmodule Tightbeam.RailScopeRulesTest do
       purpose = "attest-operational-evidence"
       when = [{ fact = "assignment.effect_kind", op = "eq", value = "live_mutation" }]
       """
+    )
+
+    manifest = Path.join(ctx.base_dir, "identity/kungfu/example/manifest.toml")
+    File.mkdir_p!(Path.dirname(manifest))
+
+    File.write!(
+      manifest,
+      "[[mementos]]\nname = \"evidence\"\nrecords = [\"attest\"]\nmany = true\n"
     )
 
     log = ExUnit.CaptureLog.capture_log(fn -> load_rules!(ctx.base_dir) end)

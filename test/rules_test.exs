@@ -5444,10 +5444,12 @@ defmodule Tightbeam.RulesTest do
                  producer.id
                ])
 
-      # Each well-formed binding difference is recorded with an FYI naming both sides.
+      # A code verification without immutable commit refs refuses before any FYI binding
+      # comparison, while each remaining well-formed difference is recorded with an FYI.
+      assert {:error, %{code: "invalid_commit_refs"}} =
+               Dispatch.dispatch(ctx.db, ctx.handlers, put_in(call.params.commit_refs, nil))
+
       differences = [
-        {put_in(call.params.commit_refs, nil),
-         [fyi_line("this verified verdict carries no commit refs")]},
         {put_in(call.params.content_sha256, other_hash),
          [
            fyi_line(
@@ -5587,7 +5589,8 @@ defmodule Tightbeam.RulesTest do
                foreign.id,
                artifact.artifact_id,
                hash,
-               "verified"
+               "verified",
+               fixture_commit_refs()
              )
 
     assert Assignments.list_attests(ctx.db, foreign.id) == []
@@ -5916,7 +5919,8 @@ defmodule Tightbeam.RulesTest do
          assignment_id,
          artifact_id,
          hash,
-         verdict_kind \\ "reviewed-clean"
+         verdict_kind \\ "reviewed-clean",
+         commit_refs \\ nil
        ) do
     Assignments.__handle__(
       ctx.db,
@@ -5926,7 +5930,8 @@ defmodule Tightbeam.RulesTest do
         kind: "verdict",
         verdict_kind: verdict_kind,
         artifact_id: artifact_id,
-        content_sha256: hash
+        content_sha256: hash,
+        commit_refs: commit_refs
       })
     )
   end

@@ -590,8 +590,27 @@ defmodule Tightbeam.FileEffectValidationPortTest do
   end
 
   test "a captured artifact does not replace code commit refs", ctx do
+    previous_runner = Application.get_env(:tightbeam, :commit_ref_command)
+
+    on_exit(fn ->
+      if previous_runner,
+        do: Application.put_env(:tightbeam, :commit_ref_command, previous_runner),
+        else: Application.delete_env(:tightbeam, :commit_ref_command)
+    end)
+
+    Application.put_env(:tightbeam, :commit_ref_command, fn _executable, _args, _opts ->
+      {"", 0}
+    end)
+
     captured = capture(ctx, "code result")
     snapshot = Rules.effective_snapshot() |> Map.put(:policies, [])
+
+    commit_refs = [
+      %{
+        "repo" => "#{Placement.local_host_name()}:/tmp/file-effect-validation",
+        "commit" => String.duplicate("a", 40)
+      }
+    ]
 
     call = %{
       verb: "attest",
@@ -612,15 +631,19 @@ defmodule Tightbeam.FileEffectValidationPortTest do
       Rules.with_snapshot(snapshot, fn -> ctx.handlers["attest"].(candidate) end)
     end
 
-    # Half an evidence pair still refuses and records nothing.
+    # With qualifying commit refs, a half evidence pair reaches revision validation.
     assert %{code: "invalid_revision_binding"} =
-             file.(put_in(call, [:params, :content_sha256], nil))
+             call
+             |> put_in([:params, :commit_refs], commit_refs)
+             |> put_in([:params, :content_sha256], nil)
+             |> file.()
 
     assert {:ok, [[0]]} =
              DB.query(ctx.db, "SELECT count(*) FROM attests WHERE assignmentId=?1", [
                ctx.assignment_id
              ])
 
+    # Without commit refs, the code-evidence refusal takes precedence over the artifact pair.
     assert %{code: "invalid_commit_refs"} = file.(call)
 
     assert [] == Tightbeam.Assignments.list_attests(ctx.db, ctx.assignment_id)
