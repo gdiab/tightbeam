@@ -65,6 +65,8 @@ defmodule Tightbeam.Schema do
     Tightbeam.DeliveryResponsibilities,
     Tightbeam.EffortCheckin,
     Tightbeam.Placement,
+    Tightbeam.MemoryGuard.Settings,
+    Tightbeam.MemoryGuard.State,
     Tightbeam.RecurrenceSuppression,
     Tightbeam.RailRemedy,
     Tightbeam.Supervision,
@@ -2110,6 +2112,9 @@ defmodule Tightbeam.Schema do
     :ok = ensure_hot_query_indexes(db)
     :ok = migrate_retired_workspace_cleanup(db)
     :ok = Tightbeam.Ephemeral.migrate(db)
+    # Memory limits: the guard's access paths on other modules' tables, after
+    # every migration that rebuilds them (the retry table's included).
+    :ok = Tightbeam.MemoryGuard.State.ensure_late_indexes(db)
 
     case Tightbeam.CronWake.ensure_schema(db) do
       :ok ->
@@ -3581,9 +3586,21 @@ defmodule Tightbeam.Schema do
                ORDER BY type,name
                """)
 
+             # Memory limits (re-review att_660ea131 B3): the guard's own
+             # source probe, created at the end of the schema pass, is the one
+             # other object this table may carry, exactly as written.
+             {guard_index, objects} =
+               Enum.split_with(objects, &match?(["index", "memory_guard_retry_source", _], &1))
+
              unless match?([["index", "wake_retry_root", _]], objects) and
                       normalize_schema_sql(objects |> hd() |> List.last()) ==
-                        normalize_schema_sql(@wake_retry_root_index_ddl) do
+                        normalize_schema_sql(@wake_retry_root_index_ddl) and
+                      Enum.all?(guard_index, fn [_, _, sql] ->
+                        normalize_schema_sql(sql) ==
+                          normalize_schema_sql(
+                            Tightbeam.MemoryGuard.State.retry_source_index_ddl()
+                          )
+                      end) do
                raise ShapeError,
                  message: "incompatible_wake_retry_source_scope: unknown table-bound objects"
              end
@@ -6812,6 +6829,14 @@ defmodule Tightbeam.Schema do
   defp bootstrap_module(_db, Tightbeam.RuntimeChanges, _current?), do: :ok
 
   defp bootstrap_module(_db, Tightbeam.NoticeBatcher, _current?), do: :ok
+
+  # Memory-guard host settings are additive current-build storage (memory
+  # limits v1.1 R17); the final schema pass installs them after migrations.
+  defp bootstrap_module(_db, Tightbeam.MemoryGuard.Settings, _current?), do: :ok
+
+  # The memory guard's current state (episodes, judged root records, open
+  # holds) is additive like its settings (review B7).
+  defp bootstrap_module(_db, Tightbeam.MemoryGuard.State, _current?), do: :ok
 
   defp bootstrap_module(db, Tightbeam.Toplines, _current?),
     do: Tightbeam.Toplines.ensure_historical_schema(db)
