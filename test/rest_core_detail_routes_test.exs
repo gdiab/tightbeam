@@ -4039,7 +4039,6 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
 
   test "creator-scoped list reports only running turns attributed to its items", ctx do
     Tightbeam.TerminalReactionFixture.load_handoff!(
-      ctx.base_dir,
       Map.keys(Gateway.handlers(%{db: ctx.db}))
     )
 

@@ -304,7 +304,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     runner =
       runner(db, self(), fn
         {:execute, op} -> unknown(op)
-        {:retry, op} -> committed(db, op, "retry")
+        {:retry, op} -> committed(db, op, "send")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: alert.created_at, runner: runner) == 0
@@ -356,7 +356,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     assert [%{state: "undelivered", op_id: ^op}] = alerts(db)
 
     # Boot recovery settles the pending send by its own op id.
-    committing = runner(db, self(), fn {:retry, op} -> committed(db, op, "retry") end)
+    committing = runner(db, self(), fn {:retry, op} -> committed(db, op, "send") end)
     :ok = Tightbeam.HarklightSend.recover_pending(db, runner: committing)
     assert_received {:harklight, ["retry", "--op-id", ^op, "--journal-id", "fixture-journal"]}
 
@@ -501,6 +501,12 @@ defmodule Tightbeam.OwnerAlertsTest do
     assert_received {:harklight, ["send", "--execute", "--op-id", ^uncertain_op]}
     refute_received {:harklight, _}
 
+    # Create the later observation session while George is still active. The
+    # failure itself is recorded only after removal, so the assertion still
+    # proves that a removed owner gets no new alert without authenticating or
+    # selecting that removed user after the removal stamp.
+    later = session(db, "agent:george:after-removal")
+
     # The owner is removed (#622 stamps removedAt; its own remove-user refuses
     # while the user still owns rows, so the state is written directly here).
     {:ok, _} =
@@ -510,7 +516,6 @@ defmodule Tightbeam.OwnerAlertsTest do
       ])
 
     # As if the setting were unset: a later failure creates no alert.
-    later = session(db, "agent:george:after-removal")
     fail_turn(db, later, @codex_limit)
     assert alert_for(db, later) == nil
 
@@ -519,7 +524,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     both =
       runner(db, self(), fn
         {:execute, op} -> committed(db, op, "send")
-        {:retry, op} -> committed(db, op, "retry")
+        {:retry, op} -> committed(db, op, "send")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: due, runner: both) == 0
@@ -639,7 +644,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     # At the next attempts: the definite failure is withdrawn without a new
     # operation; the uncertain send is settled on its own op id only.
     due = max(failed.created_at, uncertain.created_at) + 5 * @minute
-    settle_runner = runner(db, self(), fn {:retry, op} -> committed(db, op, "retry") end)
+    settle_runner = runner(db, self(), fn {:retry, op} -> committed(db, op, "send") end)
     assert OwnerAlerts.deliver_due(db, now: due, runner: settle_runner) == 0
     assert_received {:harklight, ["retry", "--op-id", ^uncertain_op, "--journal-id", "fixture-journal"]}
     refute_received {:harklight, _}
@@ -755,7 +760,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     both =
       runner(db, self(), fn
         {:execute, op} -> committed(db, op, "send")
-        {:retry, op} -> committed(db, op, "retry")
+        {:retry, op} -> committed(db, op, "send")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: due, runner: both) == 0
@@ -880,7 +885,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     runner =
       runner(db, self(), fn
         {:execute, op} -> unknown(op)
-        {:retry, op} -> committed(db, op, "retry")
+        {:retry, op} -> committed(db, op, "send")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: alert.created_at, runner: runner) == 0
