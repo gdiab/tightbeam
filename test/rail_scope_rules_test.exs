@@ -354,6 +354,11 @@ defmodule Tightbeam.RailScopeRulesTest do
 
       [[policy]]
       name = "policy-omits-archetypes"
+      purpose = "attest-file-effect-evidence"
+      when = [{ fact = "assignment.effect_kind", op = "eq", value = "live_mutation" }]
+
+      [[policy]]
+      name = "retired-policy-omits-archetypes"
       purpose = "attest-operational-evidence"
       when = [{ fact = "assignment.effect_kind", op = "eq", value = "live_mutation" }]
       """
@@ -362,6 +367,10 @@ defmodule Tightbeam.RailScopeRulesTest do
     log = ExUnit.CaptureLog.capture_log(fn -> load_rules!(ctx.base_dir) end)
     assert log =~ ~s(rule "omits-archetypes" omits archetypes)
     assert log =~ ~s(policy "policy-omits-archetypes" omits archetypes)
+    assert log =~
+             ~s(policy "retired-policy-omits-archetypes" skipped: purpose attest-operational-evidence is retired)
+
+    refute log =~ ~s(policy "retired-policy-omits-archetypes" omits archetypes)
     refute log =~ "names-archetypes"
     # A kungfu rule without archetypes is agentless by design and does not warn.
     refute log =~ "agentless-close"

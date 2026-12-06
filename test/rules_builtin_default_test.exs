@@ -140,7 +140,7 @@ defmodule Tightbeam.RulesBuiltinDefaultTest do
          [[policy]]
          archetypes = ["*"]
          name = "assignment-terminal-handoff"
-         purpose = "attest-operational-evidence"
+         purpose = "attest-file-effect-evidence"
          when = [{ fact = "assignment.effect_kind", op = "eq", value = "live_mutation" }]
          """}
       ] do
@@ -165,6 +165,40 @@ defmodule Tightbeam.RulesBuiltinDefaultTest do
       assert [%{name: @notice}] = kept
       assert Rules.status().unavailable_verbs == []
     end
+  end
+
+  test "a retired same-name policy does not suppress the built-in notice rule", ctx do
+    init_shape!(ctx.base, "0.1.15")
+    File.mkdir_p!(Path.join(ctx.dir, "rules"))
+
+    File.write!(
+      Path.join(ctx.dir, "rules/same-name.toml"),
+      """
+      [[policy]]
+      archetypes = ["*"]
+      name = "assignment-terminal-handoff"
+      purpose = "attest-operational-evidence"
+      when = [{ fact = "assignment.effect_kind", op = "eq", value = "live_mutation" }]
+      """
+    )
+
+    log =
+      capture_log(fn ->
+        Gateway.load_law!(%{base_dir: ctx.base, db: ctx.db}, ["assign", "attest"])
+      end)
+
+    assert log =~
+             ~s(policy "#{@notice}" skipped: purpose attest-operational-evidence is retired)
+
+    assert log =~ "built-in default rule #{@notice} is in use"
+    refute log =~ "built-in default rule #{@notice} is not used"
+    refute log =~ "duplicate name"
+    refute log =~ "unavailable"
+
+    snapshot = Rules.effective_snapshot()
+    assert [%{name: @notice}] = Enum.filter(snapshot.reactions, &(&1.name == @notice))
+    assert [] == Enum.filter(snapshot.policies, &(&1.name == @notice))
+    assert Rules.status().unavailable_verbs == []
   end
 
   test "without the option the loader adds nothing", ctx do
