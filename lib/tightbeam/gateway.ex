@@ -8668,8 +8668,6 @@ defmodule Tightbeam.Gateway do
                Tightbeam.Firehose.Publisher.maybe_observed_accepted_in_txn(txn, call)
 
                if result.changed do
-                 OwnerAlerts.stall_inputs_changed_in_txn(txn)
-
                  Tightbeam.Firehose.Publisher.committed_in_txn(
                    txn,
                    "config.updated",
@@ -8741,6 +8739,8 @@ defmodule Tightbeam.Gateway do
                Tightbeam.Firehose.Publisher.maybe_observed_accepted_in_txn(txn, call)
 
                if result.changed do
+                 OwnerAlerts.stall_inputs_changed_in_txn(txn)
+
                  Tightbeam.Firehose.Publisher.committed_in_txn(
                    txn,
                    "config.updated",
