@@ -5,7 +5,7 @@ defmodule Tightbeam.Acp.AdapterTest do
   doctest Tightbeam.Acp.Adapter
 
   alias Tightbeam.Acp.Adapter
-  alias Tightbeam.{Archetypes, DB, Devices, Identity, Ledger, Projection, TurnEvents}
+  alias Tightbeam.{Archetypes, DB, Identity, Ledger, Projection, TurnEvents}
   alias Tightbeam.Firehose.Hub
   alias Tightbeam.Model
   alias Tightbeam.ErrorDiagnostic
@@ -5094,13 +5094,23 @@ defmodule Tightbeam.Acp.AdapterTest do
     start_supervised!({Hub, name: Hub})
     :ok = ensure_all_schemas(db)
 
+    # Stage 1: pairing is one-time-code only. The organization's admin device (the
+    # fixture stand-in for the offline root ceremony) issues a code from its
+    # authenticated connection, and the device pairs with it through the real
+    # pairing admission.
+    admission = :"admission_#{System.unique_integer([:positive])}"
+    start_supervised!({Tightbeam.PairingAdmission, name: admission})
+
+    admin =
+      Tightbeam.TestDevices.paired!(db, "test-device",
+        admin: true,
+        device_id: "turn-events-admin"
+      )
+
+    {code, _record} = Tightbeam.TestDevices.issue_code!(db, admin)
+
     {:paired, _device} =
-      Devices.pair(db, %{
-        device_id: "turn-events-device",
-        claimed_name: "Test Device",
-        platform: nil,
-        model: nil
-      })
+      Tightbeam.TestDevices.coded_pair(db, "turn-events-device", "Test Device", code, admission)
 
     session = ensure_main_session(db, "turn-event-owner")
 

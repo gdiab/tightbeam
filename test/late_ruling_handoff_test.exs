@@ -460,13 +460,11 @@ defmodule Tightbeam.LateRulingHandoffTest do
     assert %{status: "ruled"} =
              Escalation.operator_rule(
                ctx.db,
-               %{
+               TestDevices.device_call(ctx.flynn_device, %{
                  verb: "operator-rule",
-                 origin: "user:flynn",
-                 principal: {:user, "flynn"},
                  transport_session_key: ctx.raiser.session_key,
                  params: %{request: request.id, decision: "accept"}
-               },
+               }),
                scheduler: ctx.scheduler
              )
 

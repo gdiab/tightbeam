@@ -74,6 +74,8 @@ defmodule Tightbeam.CoordinatorHoldDecisionsTest do
     :ok = Tightbeam.Schema.ensure_all(db)
     :ok = Wakes.activate_wait_recognition(db)
     Devices.add_user(db, @owner, true)
+    # S09: the owner rules their own requests from their own paired device.
+    owner_device = Tightbeam.TestDevices.paired!(db, @owner)
 
     for host <- ~w(build-host second-host third-host) do
       {:ok, []} =
@@ -88,7 +90,7 @@ defmodule Tightbeam.CoordinatorHoldDecisionsTest do
     end
 
     start_supervised!({Tightbeam.HarklightWakes, db: db, send_runner: runner})
-    %{db: db, base_dir: base_dir, rules_dir: rules_dir}
+    %{db: db, base_dir: base_dir, rules_dir: rules_dir, owner_device: owner_device}
   end
 
   test "only served coordinator roles count and recovery withdraws the one open request", ctx do
@@ -532,7 +534,13 @@ defmodule Tightbeam.CoordinatorHoldDecisionsTest do
   end
 
   defp rule(ctx, id, decision) do
-    Escalation.operator_rule(ctx.db, user_call(%{request_id: id, decision: decision}))
+    Escalation.operator_rule(
+      ctx.db,
+      Tightbeam.TestDevices.device_call(ctx.owner_device, %{
+        verb: "operator-rule",
+        params: %{request_id: id, decision: decision}
+      })
+    )
   end
 
   defp user_call(params),

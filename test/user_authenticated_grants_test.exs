@@ -27,6 +27,7 @@ defmodule Tightbeam.UserAuthenticatedGrantsTest do
   }
 
   alias Tightbeam.Wire.{Router, Socket}
+  alias Tightbeam.TestSupport.OperatorAskFixture
 
   @absent "/nonexistent/tightbeam-test/pairing-unfreeze"
 
@@ -894,15 +895,16 @@ defmodule Tightbeam.UserAuthenticatedGrantsTest do
 
   defp handler(ctx, verb), do: Map.fetch!(ctx.opts[:handlers], verb)
 
+  # An operator ask names the work it serves (0.1.17); these requests file against
+  # the fixture work item of the raiser's owner.
   defp ask(ctx, raiser, labels) do
-    response =
-      dispatch(ctx, raiser.cli_token, %{
-        verb: "operator-ask",
-        params: %{
-          question: "q #{System.unique_integer([:positive])}?",
-          options: Enum.map(labels, &%{label: &1})
-        }
+    params =
+      OperatorAskFixture.link(ctx.db, raiser.session_key, %{
+        question: "q #{System.unique_integer([:positive])}?",
+        options: Enum.map(labels, &%{label: &1})
       })
+
+    response = dispatch(ctx, raiser.cli_token, %{verb: "operator-ask", params: params})
 
     assert response.status == 200, response.resp_body
     JSON.decode!(response.resp_body)["result"]["id"]

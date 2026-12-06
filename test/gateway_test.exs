@@ -74,6 +74,8 @@ defmodule Tightbeam.GatewayTest do
 
     expected = expected ++ ~w(host-memory host-memory-set)
     expected = expected ++ ~w(memento-set mementos)
+    # Admin user listing and exact-user removal.
+    expected = expected ++ ~w(users remove-user)
     # Stage 1 S1.1: recovery enrolment is a protected act of its own.
     expected = expected ++ ~w(recovery-enroll)
 
@@ -7880,7 +7882,15 @@ defmodule Tightbeam.GatewayTest do
 
   test "duplicate add-user returns a typed conflict", ctx do
     handler = Gateway.handlers(gateway_config(ctx.catalog_base, ctx.db, 0))["add-user"]
-    call = %{origin: "user:flynn", session_key: nil, params: %{user_id: "guest"}}
+
+    # Core fix (A): add-user is a protected act, so the admin acts from their own
+    # allowlisted device.
+    call =
+      Tightbeam.TestDevices.device_call(ctx.device, %{
+        verb: "add-user",
+        session_key: nil,
+        params: %{user_id: "guest"}
+      })
 
     assert %{user: %{"userId" => "guest"}} = handler.(call)
     assert %{code: "user_exists", message: "user already exists: guest"} = handler.(call)

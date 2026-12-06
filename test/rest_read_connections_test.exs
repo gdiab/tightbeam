@@ -8,7 +8,17 @@ defmodule Tightbeam.RestReadConnectionsTest do
   import Plug.Conn
   import Plug.Test
 
-  alias Tightbeam.{DB, Devices, Ledger, Model, Org, Projection, StateResources}
+  alias Tightbeam.{
+    DB,
+    Ledger,
+    Model,
+    Org,
+    PairingAdmission,
+    Projection,
+    StateResources,
+    TestDevices
+  }
+
   alias Tightbeam.Wire.Router
 
   setup do
@@ -44,8 +54,14 @@ defmodule Tightbeam.RestReadConnectionsTest do
 
     :ok = ensure_all_schemas(db)
 
-    {:paired, device} =
-      Devices.pair(db, %{device_id: "d1", claimed_name: "Flynn", platform: nil, model: nil})
+    # Stage 1: pairing is one-time-code only. Flynn's admin device (the fixture
+    # stand-in for the offline root ceremony) issues a code from its authenticated
+    # connection, and "d1" pairs with it through the real pairing admission.
+    admission = :"admission_#{System.unique_integer([:positive])}"
+    start_supervised!({PairingAdmission, name: admission})
+    admin = TestDevices.paired!(db, "flynn", admin: true, device_id: "flynn-admin")
+    {code, _record} = TestDevices.issue_code!(db, admin)
+    {:paired, device} = TestDevices.coded_pair(db, "d1", "Flynn", code, admission)
 
     session =
       Org.create(db, %{

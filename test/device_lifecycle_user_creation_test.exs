@@ -128,7 +128,10 @@ defmodule Tightbeam.DeviceLifecycleUserCreationTest do
       origin: "agent:raiser",
       principal: {:session, ctx.raiser.session_key},
       transport_session_key: ctx.raiser.session_key,
-      params: %{question: "a decision the migration must not touch?"}
+      params:
+        Tightbeam.TestSupport.OperatorAskFixture.link(db, ctx.raiser.session_key, %{
+          question: "a decision the migration must not touch?"
+        })
     })
 
     assert [_] = read(db, "SELECT id FROM decision_requests")

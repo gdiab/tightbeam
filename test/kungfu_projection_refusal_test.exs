@@ -363,8 +363,8 @@ defmodule Tightbeam.KungfuProjectionRefusalTest do
     alias Tightbeam.ClientE2E.WS
     alias Tightbeam.Devices
     alias Tightbeam.Wire.Router
+    # The current users DDL carries the user-removal columns.
     :ok = Devices.ensure_schema(db)
-    :ok = Tightbeam.SchemaShapeRuntimeFixture.add_user_removal_columns!(db)
     :ok = paired_device_schema!(db)
 
     {:paired, device} =
@@ -436,8 +436,8 @@ defmodule Tightbeam.KungfuProjectionRefusalTest do
   test "device authentication does not require a session catalog", %{db: db, hub: hub} do
     alias Tightbeam.Devices
 
+    # The current users DDL carries the user-removal columns.
     :ok = Devices.ensure_schema(db)
-    :ok = Tightbeam.SchemaShapeRuntimeFixture.add_user_removal_columns!(db)
     :ok = paired_device_schema!(db)
 
     {:paired, device} =
@@ -476,8 +476,8 @@ defmodule Tightbeam.KungfuProjectionRefusalTest do
     hub: hub
   } do
     alias Tightbeam.Devices
+    # The current users DDL carries the user-removal columns.
     :ok = Devices.ensure_schema(db)
-    :ok = Tightbeam.SchemaShapeRuntimeFixture.add_user_removal_columns!(db)
     :ok = paired_device_schema!(db)
 
     pair = fn id ->
