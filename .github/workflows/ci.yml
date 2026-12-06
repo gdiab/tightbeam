@@ -32,6 +32,10 @@ on:
         default: "off"
         type: choice
         options: ["off", "on"]
+      harness_sha:
+        description: "Reviewed 40-hex harness support commit required for Stage 2 focused evidence"
+        required: false
+        type: string
       profile_sha256:
         description: "Reviewed SHA-256 of the Stage 2 focused evidence profile"
         required: false
@@ -334,10 +338,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.stage2_focused == 'on' && inputs.docs_validation == 'off'
     name: stage2-focused-linux
     runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
       - name: Admit the exact fork-hosted dispatch envelope
         shell: bash
         env:
+          HARNESS_SHA: ${{ inputs.harness_sha }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           CANDIDATE_TREE: ${{ inputs.candidate_tree }}
           PROFILE_SHA256: ${{ inputs.profile_sha256 }}
@@ -345,6 +352,8 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = 'gdiab/tightbeam'
           test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-96c8cfb9'
+          [[ "$HARNESS_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$HARNESS_SHA" = "$GITHUB_SHA"
           test "$CANDIDATE_SHA" = '96c8cfb933aa6dc14137f4f7ba9596aea29ae298'
           test "$CANDIDATE_TREE" = 'd096c1d99e55cc73e7c0902201a177f460c8649e'
           [[ "$PROFILE_SHA256" =~ ^[0-9a-f]{64}$ ]]

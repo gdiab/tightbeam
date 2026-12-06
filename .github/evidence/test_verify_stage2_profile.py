@@ -76,13 +76,22 @@ class ProfileVerifierTest(unittest.TestCase):
             ],
         }
 
-    def log(self, stable="1.2ms", control="2.3ms", exit_code=0, failures=0):
+    def log(
+        self,
+        stable="1.2ms",
+        control="2.3ms",
+        exit_code=0,
+        failures=0,
+        summary="2 tests, {failures} failures",
+        extra_trace=None,
+    ):
         return "\n".join(
             [
                 "ExampleTest [test/example_test.exs]",
                 f"  * test stable behavior ({stable}) [L#1]",
                 f"  * test negative control ({control}) [L#4]",
-                f"2 tests, {failures} failures",
+                *(extra_trace or []),
+                summary.format(failures=failures),
                 f"STAGE2_TEST_EXIT={exit_code}",
             ]
         )
@@ -94,7 +103,39 @@ class ProfileVerifierTest(unittest.TestCase):
             VERIFIER.validate_profile(profile, source, verify_git=False)
             rows, summary = VERIFIER.parse_results(profile, self.log())
             self.assertEqual(["F001", "CN001"], [row["id"] for row in rows])
-            self.assertEqual({"tests": 2, "failures": 0, "excluded": 0}, summary)
+            self.assertEqual(
+                {
+                    "tests": 2,
+                    "failures": 0,
+                    "invalid": 0,
+                    "skipped": 0,
+                    "excluded": 0,
+                },
+                summary,
+            )
+
+    def test_full_exunit_summary_grammar_tolerates_unprofiled_skip_and_exclusion(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = pathlib.Path(root)
+            profile = self.profile(source)
+            log = self.log(
+                summary="1 doctest, 3 tests, 0 failures, 1 skipped (1 excluded)",
+                extra_trace=["  * test unprofiled guard (skipped) [L#7]"],
+            )
+            rows, summary = VERIFIER.parse_results(profile, log)
+            self.assertEqual(["F001", "CN001"], [row["id"] for row in rows])
+            self.assertEqual(1, summary["skipped"])
+            self.assertEqual(1, summary["excluded"])
+
+    def test_invalid_summary_refuses(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = pathlib.Path(root)
+            profile = self.profile(source)
+            with self.assertRaisesRegex(VERIFIER.Refusal, "contains invalid tests"):
+                VERIFIER.parse_results(
+                    profile,
+                    self.log(summary="2 tests, 0 failures, 1 invalid"),
+                )
 
     def test_duplicate_profile_identity_refuses(self):
         with tempfile.TemporaryDirectory() as root:
@@ -110,6 +151,7 @@ class ProfileVerifierTest(unittest.TestCase):
             profile = self.profile(source)
             cases = [
                 self.log(control="excluded"),
+                self.log(control="skipped"),
                 self.log() + "\n  * test stable behavior (1.2ms) [L#1]",
                 self.log(exit_code=1),
                 self.log(failures=1),

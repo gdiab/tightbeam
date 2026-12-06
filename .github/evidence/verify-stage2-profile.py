@@ -22,8 +22,13 @@ TRACE_RESULT = re.compile(
 )
 FAILURE = re.compile(r"^\s*\d+\)\s+test\s+(.+)\s+\([^()]+\)\s*$")
 SUMMARY = re.compile(
-    r"^\s*(\d+)\s+tests?,\s+(\d+)\s+failures?(?:,\s+(\d+)\s+excluded)?\s*$"
+    r"^\s*(?P<types>(?:\d+\s+[^,\s]+,\s+)*)"
+    r"(?P<failures>\d+)\s+failures?"
+    r"(?:,\s+(?P<invalid>\d+)\s+invalid)?"
+    r"(?:,\s+(?P<skipped>\d+)\s+skipped)?"
+    r"(?:\s+\((?P<excluded>\d+)\s+excluded\))?\s*$"
 )
+TYPE_COUNT = re.compile(r"(?P<count>\d+)\s+(?P<kind>[^,\s]+),\s*")
 EXIT_MARKER = re.compile(r"^STAGE2_TEST_EXIT=(-?\d+)$")
 
 
@@ -172,7 +177,7 @@ def parse_results(profile: dict[str, Any], log_text: str) -> tuple[list[dict[str
     expected_by_name = {entry["trace_name"]: entry for entry in identities}
     observed: list[tuple[str | None, str, str]] = []
     failures: set[str] = set()
-    summaries: list[tuple[int, int, int]] = []
+    summaries: list[dict[str, int]] = []
     exits: list[int] = []
     current_file: str | None = None
 
@@ -187,7 +192,24 @@ def parse_results(profile: dict[str, Any], log_text: str) -> tuple[list[dict[str
             failures.add(match.group(1))
             continue
         if match := SUMMARY.match(line):
-            summaries.append(tuple(int(value or 0) for value in match.groups()))
+            type_counts = {
+                type_match.group("kind"): int(type_match.group("count"))
+                for type_match in TYPE_COUNT.finditer(match.group("types"))
+            }
+            test_counts = [
+                count for kind, count in type_counts.items() if kind in {"test", "tests"}
+            ]
+            if len(test_counts) != 1:
+                refuse(f"terminal ExUnit summary has no unique test count: {line.strip()}")
+            summaries.append(
+                {
+                    "tests": test_counts[0],
+                    "failures": int(match.group("failures")),
+                    "invalid": int(match.group("invalid") or 0),
+                    "skipped": int(match.group("skipped") or 0),
+                    "excluded": int(match.group("excluded") or 0),
+                }
+            )
             continue
         if match := EXIT_MARKER.match(line):
             exits.append(int(match.group(1)))
@@ -196,9 +218,13 @@ def parse_results(profile: dict[str, Any], log_text: str) -> tuple[list[dict[str
         refuse(f"focused test exit marker must occur once with zero, observed {exits}")
     if len(summaries) != 1:
         refuse(f"expected one terminal ExUnit summary, observed {len(summaries)}")
-    total, failed, excluded = summaries[0]
+    summary = summaries[0]
+    failed = summary["failures"]
+    invalid = summary["invalid"]
     if failed or failures:
         refuse(f"focused run contains failures: summary={failed}, named={sorted(failures)}")
+    if invalid:
+        refuse(f"focused run contains invalid tests: summary={invalid}")
 
     completed: dict[str, list[tuple[str | None, str]]] = collections.defaultdict(list)
     for file_name, name, status in observed:
@@ -229,7 +255,7 @@ def parse_results(profile: dict[str, Any], log_text: str) -> tuple[list[dict[str
             }
         )
 
-    return result_rows, {"tests": total, "failures": failed, "excluded": excluded}
+    return result_rows, summary
 
 
 def print_result_table(profile: dict[str, Any], rows: list[dict[str, str]], summary: dict[str, int]) -> None:
@@ -247,6 +273,7 @@ def print_result_table(profile: dict[str, Any], rows: list[dict[str, str]], summ
         print(f"root\t{root['id']}\t{root['class']}\t{counts[root['id']]}\tpassed")
     print(
         f"summary\ttests={summary['tests']}\tfailures={summary['failures']}\t"
+        f"invalid={summary['invalid']}\tskipped={summary['skipped']}\t"
         f"excluded={summary['excluded']}\tprofiled={len(rows)}"
     )
 
