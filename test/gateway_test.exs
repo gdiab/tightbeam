@@ -4094,7 +4094,7 @@ defmodule Tightbeam.GatewayTest do
     assert length(retune_markers) == 1
   end
 
-  test "rate limit opens a durable no-claim park and explicit resume releases it once", ctx do
+  test "rate limit keeps its durable park until the named explicit resume releases it once", ctx do
     repair = failed_repair_route!(ctx, "asg_rate_resume", "rate-limit-dead", 60)
     adapter_key = {:claude, "shared", "testhost"}
     assert Tightbeam.HarnessProcess.parked?(ctx.db, adapter_key)
@@ -4147,6 +4147,12 @@ defmodule Tightbeam.GatewayTest do
     assert {:ok, [["queued"]]} =
              DB.query(ctx.db, "SELECT status FROM turns WHERE seq=?1", [blocked_seq])
 
+    # Completing an adapter park is not a quota release. The incident and its
+    # queued turn stay fenced until the named release records why the provider
+    # limit is safe to try again.
+    assert :ok = HarnessProcess.complete_park(ctx.db, adapter_key)
+    assert HarnessProcess.parked?(ctx.db, adapter_key)
+
     {:ok, repair_coordinator} = RepairCoordinatorStub.start_link({self(), :ok})
 
     handler =
@@ -4169,9 +4175,12 @@ defmodule Tightbeam.GatewayTest do
 
     assert %{ok: true, action: "resume"} = first = handler.(call)
     assert handler.(call) == first
-    refute Tightbeam.HarnessProcess.parked?(ctx.db, adapter_key)
+    assert HarnessProcess.parked?(ctx.db, adapter_key)
     assert_receive {:repair_close_adapter, ^adapter_key}
     refute_receive {:repair_close_adapter, _}, 50
+
+    release_rate_limit!(ctx.db, repair.incident.id)
+    refute HarnessProcess.parked?(ctx.db, adapter_key)
 
     assert :ok = SessionLane.nudge("k1")
     assert_receive {:rate_runner, ^blocked_seq}, 500
@@ -4250,6 +4259,23 @@ defmodule Tightbeam.GatewayTest do
              DB.query(ctx.db, "SELECT seq,status FROM turns ORDER BY seq")
 
     %{incident: incident, adapter_key: adapter_key, linked_seq: linked_seq, after_seq: after_seq}
+  end
+
+  defp release_rate_limit!(db, incident_id) do
+    assert {:ok, :admission_resumed} =
+             DB.transaction(db, fn txn ->
+               Tightbeam.QuotaRelease.release_in_txn(
+                 txn,
+                 incident_id,
+                 "claude",
+                 "testhost",
+                 cause: "explicit_resume",
+                 actor: "user:flynn",
+                 readmit: true
+               )
+             end)
+
+    :ok
   end
 
   defp held_repair_handler(ctx) do
@@ -4439,8 +4465,14 @@ defmodule Tightbeam.GatewayTest do
     assert is_integer(turn["holdSince"])
     assert turn["holdRelease"] =~ "harness-health-retry #{held.incident.id}"
 
-    # Once the fence lifts the same turn reads as an ordinary queued turn.
+    # Generic park completion cannot erase a quota hold.
     :ok = Tightbeam.HarnessProcess.complete_park(ctx.db, held.adapter_key)
+    turn = StateResources.query_turn_by_seq(ctx.db, held.linked_seq) |> StateResources.turn()
+    assert is_integer(turn["holdSince"])
+    assert turn["holdIncidentId"] == held.incident.id
+
+    # The named release is the only path that lifts it.
+    release_rate_limit!(ctx.db, held.incident.id)
     turn = StateResources.query_turn_by_seq(ctx.db, held.linked_seq) |> StateResources.turn()
     assert turn["status"] == "queued"
     refute Map.has_key?(turn, "holdSince")
@@ -4524,6 +4556,12 @@ defmodule Tightbeam.GatewayTest do
 
     :ok = HarnessProcess.complete_park(ctx.db, held.adapter_key)
     assert HarnessHealth.get(ctx.db, incident_id).state == "open"
+
+    for id <- ["asg_held_linked", "asg_held_after"] do
+      assert %{heldBehind: %{incidentId: ^incident_id}} = read.(id)
+    end
+
+    release_rate_limit!(ctx.db, incident_id)
 
     for id <- ["asg_held_linked", "asg_held_after"] do
       refute Map.has_key?(read.(id), :heldBehind)
