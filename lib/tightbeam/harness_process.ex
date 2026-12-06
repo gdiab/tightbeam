@@ -159,6 +159,17 @@ defmodule Tightbeam.HarnessProcess do
       if dedicated_cursor?, do: File.chmod!(Path.dirname(identity_path), 0o2770)
     end
 
+    # Memory limits v1.1 R2a: no session tree of an earlier launch of this
+    # key survives into this one.
+    case Tightbeam.MemoryGuard.ensure_no_orphans(key) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        raise "adapter launch refused for #{key_name(key)}: session processes of an " <>
+                "earlier launch could not be shown ended (#{inspect(reason)})"
+    end
+
     case DB.transaction(db, fn txn ->
            case DB.Txn.q(
                   txn,
@@ -227,9 +238,28 @@ defmodule Tightbeam.HarnessProcess do
         Keyword.get(opts, :cursor_rails_sha256)
       )
     )
+    |> Keyword.update(:env, [], &memory_guard_env(&1, key, launch_id, opts, db))
     |> Keyword.put(:harness_process_launch_id, launch_id)
     |> Keyword.put(:harness_process_direct_launcher, is_nil(ssh) and not dedicated_cursor?)
     |> Keyword.put(:harness_process_satellite_host, if(is_binary(ssh), do: elem(key, 2)))
+  end
+
+  # Memory limits v1.1 AS2, R12c: route the adapter's session processes through
+  # the launch step and, in enforced mode, place the adapter in its unit. The
+  # step's own variables replace any overlay of the same name.
+  defp memory_guard_env(env, key, launch_id, opts, db) do
+    case Tightbeam.MemoryGuard.launch_env(key, launch_id, opts, db) do
+      [] ->
+        env
+
+      {:error, reason} ->
+        raise "adapter launch refused for #{key_name(key)}: its session processes could " <>
+                "not be placed in the memory guard's custody (#{inspect(reason)})"
+
+      extra ->
+        names = MapSet.new(extra, &elem(&1, 0))
+        Enum.reject(env, fn {name, _} -> MapSet.member?(names, name) end) ++ extra
+    end
   end
 
   @doc "Read and persist identity within an explicit finite deadline."
@@ -589,6 +619,87 @@ defmodule Tightbeam.HarnessProcess do
       )
 
     Enum.map(rows, &decode_row/1)
+  end
+
+  @row_columns """
+  launchId, adapterKey, harness, preset, host, ssh, helperPath, identityPath,
+  launchSequence, osPid, processGroupId, bootIdentity, identityToken,
+  state, createdAt, parkRequestedAt,
+  killAttemptedAt, killSentAt, resolvedAt,
+  lastError, preparationBootIdentity
+  """
+
+  @doc """
+  The launches with these ids, by primary key: at most one row per id given,
+  never the launch history (memory limits, re-review att_5f6e6736).
+  """
+  @spec rows(DB.server(), [String.t()]) :: [row()]
+  # Queried even with no ids: a table that cannot be read raises, never
+  # reads as no launches (R2a).
+  def rows(db, ids) when is_list(ids) do
+    {:ok, rows} =
+      DB.query(
+        db,
+        "SELECT #{@row_columns} FROM harness_processes WHERE launchId IN (SELECT value FROM json_each(?1))",
+        [JSON.encode!(Enum.uniq(ids))]
+      )
+
+    Enum.map(rows, &decode_row/1)
+  end
+
+  @doc "One launch by id, or nil."
+  @spec get(DB.server(), String.t()) :: row() | nil
+  def get(db, launch_id) do
+    case rows(db, [launch_id]) do
+      [row] -> row
+      [] -> nil
+    end
+  end
+
+  @doc """
+  The live launches (`launching`, `running`, `park_requested`), newest first,
+  on the partial index `harness_processes_live` (`MemoryGuard.State`): at
+  most two per adapter key
+  (the running adapter and its replacement), never the history.
+  """
+  @spec live(DB.server()) :: [row()]
+  def live(db \\ DB) do
+    {:ok, rows} =
+      DB.query(
+        db,
+        """
+        SELECT #{@row_columns} FROM harness_processes
+        WHERE state IN ('launching','running','park_requested')
+        ORDER BY launchSequence DESC
+        """
+      )
+
+    Enum.map(rows, &decode_row/1)
+  end
+
+  @doc """
+  The newest launch of the adapter key `name` created at or before `before`
+  (nil: any), newest first on `harness_processes_key_sequence`
+  (`MemoryGuard.State`); it reads only
+  the key's launches newer than `before`.
+  """
+  @spec latest_of_key(DB.server(), String.t(), integer() | nil) :: row() | nil
+  def latest_of_key(db, name, before \\ nil) do
+    {:ok, rows} =
+      DB.query(
+        db,
+        """
+        SELECT #{@row_columns} FROM harness_processes
+        WHERE adapterKey=?1 AND (?2 IS NULL OR createdAt <= ?2)
+        ORDER BY launchSequence DESC LIMIT 1
+        """,
+        [name, before]
+      )
+
+    case rows do
+      [row] -> decode_row(row)
+      [] -> nil
+    end
   end
 
   @doc "Read one bounded REST page using only the public HarnessProcess columns."
@@ -1955,6 +2066,55 @@ defmodule Tightbeam.HarnessProcess do
   end
 
   defp key_name({harness, preset, host}), do: "#{harness}:#{preset}@#{host}"
+
+  @doc "The stored adapterKey name of an adapter key."
+  @spec adapter_key_name(tuple()) :: String.t()
+  def adapter_key_name(key), do: key_name(key)
+
+  @doc """
+  Memory limits v1.1 R1/R2 (watched mode): end a recorded adapter's whole
+  tree through the same `harness-group` kill recovery uses. The adapter's
+  exit then settles its row through the ordinary `:DOWN` path.
+  """
+  @spec kill_tree(row()) :: :ok | {:error, term()}
+  def kill_tree(%{process_group_id: pgid} = row) when is_integer(pgid) do
+    case run_group_command(row, command_timeout_ms()) do
+      {_output, 0} -> :ok
+      {:error, reason} -> {:error, reason}
+      {output, status} -> {:error, {:harness_group_failed, status, one_line(output)}}
+    end
+  end
+
+  def kill_tree(_row), do: {:error, :no_identity}
+
+  @doc """
+  Memory limits v1.1 R1, R2, R2a: end one session tree, identified by the
+  identity its launch step recorded (`tightbeam-session-exec`, the same
+  identity format as `harness-exec`), through `harness-group`, which also
+  finds the tree's detached process groups.
+  """
+  @spec kill_session_tree(String.t(), String.t()) :: :ok | {:error, term()}
+  def kill_session_tree(helper_path, identity_path) do
+    with {:ok, text} <- File.read(identity_path),
+         [pid, pgid, boot, launch] <- String.split(String.trim(text), "\t"),
+         true <- pid == pgid || {:error, :not_a_group_leader} do
+      case bounded_command(
+             helper_path,
+             ["harness-group", pgid, identity_path, boot, launch, @identity_authority_version],
+             command_timeout_ms()
+           ) do
+        {_output, 0} -> :ok
+        {:error, reason} -> {:error, reason}
+        {output, status} -> {:error, {:harness_group_failed, status, one_line(output)}}
+      end
+    else
+      # A missing identity proves nothing: the caller checks the recorded
+      # process and ends it another way.
+      {:error, :enoent} -> {:error, :identity_missing}
+      {:error, reason} -> {:error, reason}
+      _ -> {:error, :identity_malformed}
+    end
+  end
 
   defp command_timeout_ms,
     do: Application.get_env(:tightbeam, :harness_process_command_timeout_ms, @command_timeout_ms)

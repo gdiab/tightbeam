@@ -21,6 +21,8 @@ config :tightbeam,
 
 config :tightbeam, :autostart, false
 config :tightbeam, :coordinator_hold_decisions_enabled, false
+# The memory guard samples the real host; its tests start it with fakes.
+config :tightbeam, :memory_guard, false
 config :tightbeam, :local_host_name, "testhost"
 config :tightbeam, :fixture_harness, true
 config :tightbeam, :test_suite_tmp, suite_tmp
