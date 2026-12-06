@@ -221,8 +221,9 @@ defmodule Tightbeam.AttestEvidence do
       phase == "legacy" and assignment.effect_kind == "code" and not file_manifest_supplied? ->
         call
 
-      # Spec row A12: when the artifact does not fit the selected evidence
-      # route, the pair is recorded without route validation and an FYI says so.
+      # When the artifact does not fit the selected evidence route, preserve the
+      # informational route note. Final producer admission still requires the
+      # applicable immutable commits and refuses before storing the verdict.
       assignment.files_present and artifact_supplied? and
         match?({:ok, _}, operational_policy) and not file_manifest_supplied? ->
         unchecked_route(call, "operational", "declared files are present")
@@ -274,14 +275,10 @@ defmodule Tightbeam.AttestEvidence do
     end
   end
 
-  # Mismatches the operational evidence check finds are recorded as FYIs with
-  # the verdict (spec rows A13 to A15).
   defp validated_operational_evidence(txn, call) do
-    {validated, facts} = OperationalEvidence.validate!(txn, call)
+    {validated, []} = OperationalEvidence.validate!(txn, call)
 
-    facts
-    |> Enum.reduce(call, &RecordFyis.note(&2, &1))
-    |> Map.put(:validated_operational_evidence, validated)
+    Map.put(call, :validated_operational_evidence, validated)
   end
 
   defp unchecked_route(call, route, reason),

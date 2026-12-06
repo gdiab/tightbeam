@@ -779,7 +779,7 @@ defmodule Tightbeam.RulesTest do
     assert Enum.map(EventLog.events_after(ctx.db, 0, 10), & &1.kind) == ["verb", "denied"]
   end
 
-  test "zero rules still check code completion evidence and record each missing fact as an FYI",
+  test "zero rules still refuse code completion with missing evidence",
        ctx do
     :ok = DB.execute(ctx.db, "INSERT INTO users (userId,createdAt) VALUES ('flynn',1)")
     holder = session(ctx.db, "zero-rule-holder", "flynn", archetype: "coder")
@@ -792,27 +792,18 @@ defmodule Tightbeam.RulesTest do
         kind: "completion"
       })
 
-    expected_fyi = [
-      fyi_line("this code assignment has no verified verdict from its holder"),
-      fyi_line("this code assignment has no review conclusion")
-    ]
-
-    assert {:ok, %{attest: %{kind: "completion", id: attest_id} = attest, fyi: ^expected_fyi}} =
+    assert {:error, %{code: "inapplicable_code_evidence"}} =
              Dispatch.dispatch(ctx.db, ctx.handlers, completion)
 
-    assert attest.fyi == expected_fyi
-
-    assert {:ok, [["closed", ^attest_id]]} =
+    assert {:ok, [["open", nil]]} =
              DB.query(
                ctx.db,
                "SELECT state,closingAttestId FROM assignments WHERE id=?1",
                [assignment.id]
              )
 
-    assert [%{id: ^attest_id, kind: "completion", fyi: ^expected_fyi}] =
-             Assignments.list_attests(ctx.db, assignment.id)
-
-    refute Enum.any?(EventLog.events_after(ctx.db, 0, 10), &(&1.kind == "denied"))
+    assert [] == Assignments.list_attests(ctx.db, assignment.id)
+    assert Enum.any?(EventLog.events_after(ctx.db, 0, 10), &(&1.kind == "denied"))
   end
 
   test "a declared denial precedes required owner data without changing domain state", ctx do
@@ -1328,7 +1319,7 @@ defmodule Tightbeam.RulesTest do
              )
   end
 
-  test "uncovered producer commits are named in the completion FYI", ctx do
+  test "uncovered producer commits are named in the completion refusal", ctx do
     :ok =
       DB.execute(ctx.db, "INSERT INTO users (userId,createdAt) VALUES ('flynn',1),('other',1)")
 
@@ -1380,22 +1371,17 @@ defmodule Tightbeam.RulesTest do
 
     assert :ok = Rules.evaluate(ctx.db, completion)
 
-    expected_fyi = [
-      fyi_line(
-        "the latest independent clean review does not list verified commit #{missing_commit}"
-      )
-    ]
-
-    assert {:ok, %{attest: %{id: attest_id, fyi: ^expected_fyi}, fyi: ^expected_fyi}} =
+    assert {:error, %{code: "inapplicable_code_evidence", message: message}} =
              Dispatch.dispatch(ctx.db, ctx.handlers, completion)
 
-    assert {:ok, [["closed", ^attest_id]]} =
+    assert message =~ missing_commit
+
+    assert {:ok, [["open", nil]]} =
              DB.query(ctx.db, "SELECT state,closingAttestId FROM assignments WHERE id=?1", [
                producer.id
              ])
 
-    assert [%{fyi: ^expected_fyi}] =
-             Enum.filter(Assignments.list_attests(ctx.db, producer.id), &(&1.id == attest_id))
+    assert [] == Enum.filter(Assignments.list_attests(ctx.db, producer.id), &(&1.kind == "completion"))
   end
 
   test "artifact kinds fact resolves holder-recorded kinds only (A6)", ctx do

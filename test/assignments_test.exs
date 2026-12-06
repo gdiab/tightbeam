@@ -4315,7 +4315,7 @@ defmodule Tightbeam.AssignmentsTest do
     assert Wakes.get(ctx.db, blocked.decisionWake.wake_id).state == "canceled"
   end
 
-  test "later independent reviews settle the original pending completion with different or absent refs",
+  test "pending code completion requires holder verification and exact review coverage",
        ctx do
     session(ctx.db, "deferred-parent", "flynn")
     previous_runner = Application.get_env(:tightbeam, :commit_ref_command)
@@ -4352,20 +4352,27 @@ defmodule Tightbeam.AssignmentsTest do
         |> Map.put(:session_key, "other-session")
         |> then(&handle(ctx, "assign", &1))
 
-      pending =
+      refused =
         attest_call({:session, "holder"}, producer.id, "completion")
         |> Map.put(:review_pending, true)
         |> then(&handle(ctx, "attest", &1))
 
-      assert pending.assignment.state == "open"
-      assert pending.fyi == [fyi("this code assignment has no verified verdict from its holder")]
-      original_id = pending.attest.id
+      assert %{code: "inapplicable_code_evidence"} = refused
 
       assert %{attest: %{verdictKind: "verified"}} =
                attest_call({:session, "holder"}, producer.id, "verdict")
                |> put_in([:params, :verdict_kind], "verified")
                |> put_in([:params, :commit_refs], producer_refs)
                |> then(&handle(ctx, "attest", &1))
+
+      pending =
+        attest_call({:session, "holder"}, producer.id, "completion")
+        |> Map.put(:review_pending, true)
+        |> then(&handle(ctx, "attest", &1))
+
+      assert pending.assignment.state == "open"
+      refute Map.has_key?(pending, :fyi)
+      original_id = pending.attest.id
 
       assert {:ok, [["open", nil]]} =
                DB.query(ctx.db, "SELECT state,closingAttestId FROM assignments WHERE id=?1", [
@@ -4378,15 +4385,14 @@ defmodule Tightbeam.AssignmentsTest do
                |> put_in([:params, :commit_refs], review_refs)
                |> then(&handle(ctx, "attest", &1))
 
-      assert {:ok, [["closed", "completed", ^original_id, closed_at]]} =
+      assert {:ok, [["open", nil, nil, nil]]} =
                DB.query(
                  ctx.db,
                  "SELECT state,outcome,closingAttestId,closedAt FROM assignments WHERE id=?1",
                  [producer.id]
                )
 
-      assert closed_at == pending.attest.ts
-      assert read_back_fyi(ctx, producer.id, original_id) == pending.fyi
+      assert read_back_fyi(ctx, producer.id, original_id) == nil
 
       assert {:ok, [[1]]} =
                DB.query(
@@ -4395,11 +4401,7 @@ defmodule Tightbeam.AssignmentsTest do
                  [producer.id]
                )
 
-      assert [notice] = Enum.filter(terminal_notices(ctx.db), &(&1.assignment_id == producer.id))
-      assert notice.session_key == "deferred-parent"
-      assert notice.creator_session_key == "holder"
-      assert notice.due_at == pending.attest.ts
-      assert notice.prompt =~ original_id
+      assert Enum.filter(terminal_notices(ctx.db), &(&1.assignment_id == producer.id)) == []
     end
   end
 
@@ -4435,13 +4437,6 @@ defmodule Tightbeam.AssignmentsTest do
         |> Map.put(:session_key, reviewer)
         |> then(&handle(ctx, "assign", &1))
 
-      pending =
-        attest_call({:session, "holder"}, producer.id, "completion")
-        |> Map.put(:review_pending, true)
-        |> then(&handle(ctx, "attest", &1))
-
-      assert pending.assignment.state == "open"
-
       if verification do
         assert %{attest: %{kind: "verdict"}} =
                  attest_call({:session, "holder"}, producer.id, "verdict")
@@ -4453,6 +4448,17 @@ defmodule Tightbeam.AssignmentsTest do
                    }
                  ])
                  |> then(&handle(ctx, "attest", &1))
+      end
+
+      pending =
+        attest_call({:session, "holder"}, producer.id, "completion")
+        |> Map.put(:review_pending, true)
+        |> then(&handle(ctx, "attest", &1))
+
+      if verification == "verified" do
+        assert pending.assignment.state == "open"
+      else
+        assert %{code: "inapplicable_code_evidence"} = pending
       end
 
       assert %{attest: %{verdictKind: "reviewed-clean"}} =
@@ -7704,7 +7710,7 @@ defmodule Tightbeam.AssignmentsTest do
     assert after_verdict == before_verdict + 1
   end
 
-  test "code completion states missing verification or review as FYIs and allows additional reviewed refs",
+  test "code completion refuses missing verification or review and allows additional reviewed refs",
        ctx do
     parent = self()
     previous_runner = Application.get_env(:tightbeam, :commit_ref_command)
@@ -7758,7 +7764,7 @@ defmodule Tightbeam.AssignmentsTest do
       producer
     end
 
-    # Without a holder verification the completion is recorded and says so.
+    # Without a holder verification the completion refuses.
     unverified = reviewed_producer.("unverified evidence producer")
 
     result =
@@ -7766,9 +7772,7 @@ defmodule Tightbeam.AssignmentsTest do
       |> put_in([:params, :commit_refs], completion_refs)
       |> then(&handle(ctx, "attest", &1))
 
-    assert_completed_with_fyi(ctx, result, unverified.id, [
-      fyi("this code assignment has no verified verdict from its holder")
-    ])
+    assert %{code: "inapplicable_code_evidence"} = result
 
     producer = reviewed_producer.("evidence producer")
 
@@ -7782,14 +7786,22 @@ defmodule Tightbeam.AssignmentsTest do
       |> put_in([:params, :artifact_id], "art_code_report")
       |> put_in([:params, :content_sha256], String.duplicate("a", 64))
 
-    # The missing commit refs alone would be an FYI; citing an artifact that
-    # was never recorded still refuses, and nothing is written.
+    # Code evidence reports missing immutable commit refs before considering
+    # any artifact binding defect.
+    assert %{code: "invalid_commit_refs"} =
+             handle(ctx, "attest", artifact_only_verification)
+
+    # Once commit refs are present, the missing artifact binding is the next
+    # applicable refusal.
     assert %{
              code: "invalid_revision_binding",
              message:
                "expected an artifact produced by this assignment for holder verification, " <>
                  "or by the assignment reviewed by this review card"
-           } = handle(ctx, "attest", artifact_only_verification)
+           } =
+             artifact_only_verification
+             |> put_in([:params, :commit_refs], producer_refs)
+             |> then(&handle(ctx, "attest", &1))
 
     assert Assignments.attest_count(ctx.db, producer.id) == 0
 
@@ -7844,9 +7856,7 @@ defmodule Tightbeam.AssignmentsTest do
     result =
       handle(ctx, "attest", attest_call({:session, "holder"}, unreviewed.id, "completion"))
 
-    assert_completed_with_fyi(ctx, result, unreviewed.id, [
-      fyi("this code assignment has no review conclusion")
-    ])
+    assert %{code: "inapplicable_code_evidence"} = result
   end
 
   test "same-item independent unlinked review can qualify code completion", ctx do
@@ -8084,7 +8094,7 @@ defmodule Tightbeam.AssignmentsTest do
     refute completion_log =~ "completion_review_missing_link accepted"
   end
 
-  test "code completion FYI names uncovered verified producer commits", ctx do
+  test "code completion refusal names uncovered verified producer commits", ctx do
     previous_runner = Application.get_env(:tightbeam, :commit_ref_command)
 
     on_exit(fn ->
@@ -8129,15 +8139,9 @@ defmodule Tightbeam.AssignmentsTest do
     result =
       handle(ctx, "attest", attest_call({:session, "holder"}, producer.id, "completion"))
 
-    assert_completed_with_fyi(ctx, result, producer.id, [
-      fyi(
-        "the latest independent clean review does not list verified commit " <>
-          String.duplicate("a", 40)
-      )
-    ])
-
-    refute Enum.any?(result.fyi, &(&1 =~ String.duplicate("b", 40)))
-    refute Enum.any?(result.fyi, &(&1 =~ String.duplicate("c", 40)))
+    assert %{code: "inapplicable_code_evidence", message: message} = result
+    assert message =~ String.duplicate("a", 40)
+    assert message =~ "commits no clean review covers"
   end
 
   test "a user records commit-ref evidence and completes reviewed code for its holder", ctx do
@@ -8249,7 +8253,7 @@ defmodule Tightbeam.AssignmentsTest do
     assert stored == Map.put(hd(refs), "commit", String.duplicate("a", 40))
   end
 
-  test "a later review retraction before code completion is stated as a completion FYI", ctx do
+  test "a later review retraction before code completion refuses completion", ctx do
     producer_refs = [
       %{"repo" => "testhost:/tmp/o2-result", "commit" => String.duplicate("a", 40)}
     ]
@@ -8294,21 +8298,15 @@ defmodule Tightbeam.AssignmentsTest do
 
     result = handle(ctx, "attest", completion)
 
-    assert_completed_with_fyi(ctx, result, producer.id, [
-      fyi(
-        "the latest review conclusion on this assignment is changes-requested " <>
-          "from other-session, not an independent reviewed-clean"
-      )
-    ])
+    assert %{code: "inapplicable_code_evidence"} = result
 
-    assert %{state: "closed", closingAttestId: closing_attest_id} =
+    assert %{state: "open", closingAttestId: nil} =
              handle(
                ctx,
                "assignment-get",
                assignment_get_call({:session, "holder"}, producer.id)
              )
 
-    assert closing_attest_id == result.attest.id
   end
 
   test "code completion accepts the same commit from different checkout paths", ctx do
@@ -8356,7 +8354,7 @@ defmodule Tightbeam.AssignmentsTest do
              handle(ctx, "attest", completion)
   end
 
-  test "code completion states a clean review without the producer commit ref as an FYI", ctx do
+  test "code completion refuses a clean review without the producer commit ref", ctx do
     previous_runner = Application.get_env(:tightbeam, :commit_ref_command)
 
     on_exit(fn ->
@@ -8409,9 +8407,8 @@ defmodule Tightbeam.AssignmentsTest do
 
     result = handle(ctx, "attest", completion)
 
-    assert_completed_with_fyi(ctx, result, producer.id, [
-      fyi("the latest independent clean review does not list verified commit #{candidate_commit}")
-    ])
+    assert %{code: "inapplicable_code_evidence", message: message} = result
+    assert message =~ candidate_commit
   end
 
   test "code completion uses a verified correction on the closed clean review", ctx do
@@ -8440,8 +8437,8 @@ defmodule Tightbeam.AssignmentsTest do
       }
     ]
 
-    # An unverified correction does not cover the verified commit, so the
-    # completion states it as an FYI; a verified one covers it and adds none.
+    # An unverified correction does not cover the verified commit and the
+    # completion refuses; a verified non-producer correction covers it.
     for verified? <- [false, true] do
       work_item = create_work_item(ctx, "verified review correction completion #{verified?}")
 
@@ -8519,14 +8516,13 @@ defmodule Tightbeam.AssignmentsTest do
 
       result = handle(ctx, "attest", attest_call({:session, "holder"}, producer.id, "completion"))
 
-      expected_fyi =
-        if verified?,
-          do: [],
-          else: [
-            fyi("the latest independent clean review does not list verified commit #{commit}")
-          ]
-
-      assert_completed_with_fyi(ctx, result, producer.id, expected_fyi)
+      if verified? do
+        assert %{attest: %{kind: "completion"}, assignment: %{state: "closed"}} = result
+        refute Map.has_key?(result, :fyi)
+      else
+        assert %{code: "inapplicable_code_evidence", message: message} = result
+        assert message =~ commit
+      end
 
       assert {:ok, [[nil, "reviewed-clean"]]} =
                DB.query(
@@ -8659,9 +8655,8 @@ defmodule Tightbeam.AssignmentsTest do
 
     result = handle(ctx, "attest", completion)
 
-    assert_completed_with_fyi(ctx, result, producer.id, [
-      fyi("the latest independent clean review does not list verified commit #{commit}")
-    ])
+    assert %{code: "inapplicable_code_evidence", message: message} = result
+    assert message =~ commit
 
     assert {:ok, [[nil, "reviewed-clean"]]} =
              DB.query(
@@ -8687,7 +8682,7 @@ defmodule Tightbeam.AssignmentsTest do
            ]
   end
 
-  test "code completion states a linked clean review recorded for a different commit as an FYI",
+  test "code completion refuses a linked clean review recorded for a different commit",
        ctx do
     previous_runner = Application.get_env(:tightbeam, :commit_ref_command)
 
@@ -8741,11 +8736,8 @@ defmodule Tightbeam.AssignmentsTest do
 
     result = handle(ctx, "attest", completion)
 
-    assert_completed_with_fyi(ctx, result, producer.id, [
-      fyi("the latest independent clean review does not list verified commit #{candidate_commit}")
-    ])
-
-    refute Enum.any?(result.fyi, &(&1 =~ review_commit))
+    assert %{code: "inapplicable_code_evidence", message: message} = result
+    assert message =~ candidate_commit
   end
 
   describe "commit-keyed review fallback (amendment A1r3)" do

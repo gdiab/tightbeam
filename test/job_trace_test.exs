@@ -141,6 +141,21 @@ defmodule Tightbeam.JobTraceTest do
                verdict_kind: "changes-requested"
              })
 
+    # The trace fixture supplies the same qualifying evidence that a real code
+    # completion requires. Its independent same-item review qualifies through
+    # the commit-keyed fallback even though the review card is linked elsewhere.
+    assert %{attest: %{verdictKind: "verified"} = bad_verification} =
+             attest(db, {:session, "holder"}, "asg_bad", "verdict", %{
+               verdict_kind: "verified",
+               commit_refs: commit_refs
+             })
+
+    assert %{attest: %{verdictKind: "reviewed-clean"}} =
+             attest(db, {:session, "reviewer"}, "asg_review", "verdict", %{
+               verdict_kind: "reviewed-clean",
+               commit_refs: commit_refs
+             })
+
     completion_refs_fyi = [
       fyi_line(
         "commit refs are recorded on this completion attest; Tightbeam's completion and " <>
@@ -165,33 +180,20 @@ defmodule Tightbeam.JobTraceTest do
         "UPDATE assignment_effects SET effectKind='code' WHERE assignmentId='asg_bad'"
       )
 
-    unavailable_refs = [
-      %{
-        "repo" => "#{Tightbeam.Placement.local_host_name()}:#{repo}",
-        "commit" => String.duplicate("0", 40)
-      }
-    ]
+    assert %{attest: %{kind: "completion"} = bad_completion} =
+             attest(db, {:session, "holder"}, "asg_bad", "completion", %{})
 
-    # A code completion without holder verification or review is recorded with
-    # one FYI per missing fact.
-    code_completion_fyi = [
-      fyi_line("this code assignment has no verified verdict from its holder"),
-      fyi_line("this code assignment has no review conclusion")
-    ]
-
-    assert %{attest: %{kind: "completion"} = bad_completion, fyi: ^code_completion_fyi} =
-             attest(db, {:session, "holder"}, "asg_bad", "completion", %{
-               commit_refs: unavailable_refs
-             })
+    refute Map.has_key?(bad_completion, :fyi)
 
     assert Map.new(Assignments.list_attests(db, "asg_bad"), &{&1.id, Map.get(&1, :fyi)}) == %{
              misplaced_verdict.id => verdict_refs_fyi,
-             bad_completion.id => code_completion_fyi
+             bad_verification.id => nil,
+             bad_completion.id => nil
            }
 
     # Completion stores an event report even when its personal recipient is absent.
     notice_id = terminal_notice_id(completion.id)
-    # The FYI-recorded code completion closes asg_bad and stores its own report.
+    # The evidence-qualified code completion closes asg_bad and stores its own report.
     bad_notice_id = terminal_notice_id(bad_completion.id)
 
     personal = Org.personal_session_key("owner")
@@ -329,8 +331,8 @@ defmodule Tightbeam.JobTraceTest do
            end)
 
     assert Enum.any?(trace.timeline, fn
-             %{type: "attest", id: id, assignmentId: "asg_bad", commitRefs: ^unavailable_refs} ->
-               id == bad_completion.id
+             %{type: "attest", id: id, assignmentId: "asg_bad", verdict: "verified"} ->
+               id == bad_verification.id
 
              _ ->
                false
@@ -410,6 +412,9 @@ defmodule Tightbeam.JobTraceTest do
              "wake_scheduled",
              "wake_fired",
              "decision_request",
+             "attest",
+             "attest",
+             "attest",
              "attest",
              "attest",
              "attest",

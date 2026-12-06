@@ -164,7 +164,7 @@ defmodule Tightbeam.FileEffectValidationPortTest do
     assert message =~ metadata.id
   end
 
-  test "operational evidence requires the original holder and states byte differences as facts",
+  test "operational evidence requires an exact captured self-attributed artifact",
        ctx do
     captured = capture(ctx, "operation and observed result")
 
@@ -191,28 +191,80 @@ defmodule Tightbeam.FileEffectValidationPortTest do
     zeros = String.duplicate("0", 64)
     wrong = put_in(call, [:params, :content_sha256], zeros)
 
-    assert {:ok, {%{artifact_id: ^artifact_id, sha256: ^zeros}, wrong_facts}} = validate.(wrong)
+    assert {:error,
+            %Mementos.Refusal{code: "operational_evidence_hash_mismatch", message: mismatch}} =
+             validate.(wrong)
 
-    assert wrong_facts == [
-             "the captured bytes of artifact #{captured.id} have sha256 #{captured.hash}; " <>
-               "this verdict cites #{zeros}"
-           ]
+    assert mismatch =~ "cited #{captured.id}:#{zeros}"
+    assert mismatch =~ "captured bytes sha256 #{captured.hash}"
+    assert mismatch =~ "recorded hash #{captured.hash}"
+    assert mismatch =~ "--artifact #{captured.id} --sha256 #{captured.hash}"
+    assert mismatch =~ "--receipt #{captured.id}:#{captured.hash}"
 
     metadata = capture(ctx, nil)
     uncaptured = put_in(call, [:params, :artifact_id], metadata.id)
 
-    assert {:ok, {%{artifact_id: uncaptured_id}, uncaptured_facts}} = validate.(uncaptured)
-    assert uncaptured_id == metadata.id
+    assert {:error, %Mementos.Refusal{code: "content_not_captured", message: uncaptured_message}} =
+             validate.(uncaptured)
 
-    assert uncaptured_facts == [
-             "artifact #{metadata.id} has no captured content, so its sha256 was not " <>
-               "compared with its bytes"
-           ]
+    assert uncaptured_message =~ metadata.id
+    assert uncaptured_message =~ "artifact-record --content-base64 <bytes>"
+    assert uncaptured_message =~ "--capture"
+
+    assert {:ok, []} =
+             DB.query(
+               ctx.db,
+               "UPDATE artifacts SET producedByAssignmentId=NULL WHERE artifactId=?1",
+               [metadata.id]
+             )
+
+    combined = put_in(uncaptured, [:params, :content_sha256], zeros)
+
+    assert {:error,
+            %Mementos.Refusal{code: "operational_evidence_unattributed", message: combined_message}} =
+             validate.(combined)
+
+    assert combined_message =~ "not self-attributed"
+    assert combined_message =~ "has no captured content"
+    assert combined_message =~ "evidence does not match"
+
+    other_item = "wi_other_operational_evidence"
+
+    assert {:ok, []} =
+             DB.query(
+               ctx.db,
+               "INSERT INTO work_items(id,title,ownerUserId,createdBySession,createdAt) " <>
+                 "VALUES(?1,'Other evidence','owner',?2,1)",
+               [other_item, Org.personal_session_key("owner")]
+             )
+
+    assert {:ok, []} =
+             DB.query(
+               ctx.db,
+               "UPDATE artifacts SET producedByAssignmentId=NULL,workItemId=?1,createdBySession=?2 " <>
+                 "WHERE artifactId=?3",
+               [other_item, Org.personal_session_key("owner"), captured.id]
+             )
+
+    assert {:error,
+            %Mementos.Refusal{code: "operational_evidence_unattributed", message: attribution}} =
+             validate.(call)
+
+    assert attribution =~ "producing assignment is none, expected #{ctx.assignment_id}"
+    assert attribution =~ "work item is #{other_item}, expected #{ctx.item_id}"
+    assert attribution =~
+             "creating session is #{Org.personal_session_key("owner")}, expected #{ctx.holder}"
+
+    assert attribution =~ "--produced-by-assignment #{ctx.assignment_id}"
 
     # An unknown artifact, a malformed digest, and a card the caller does not
     # hold as an open producing assignment still refuse.
-    assert {:error, %Mementos.Refusal{code: "content_not_captured"}} =
+    assert {:error,
+            %Mementos.Refusal{code: "content_not_captured", message: missing_message}} =
              validate.(put_in(call, [:params, :artifact_id], "art_missing"))
+
+    assert missing_message =~ "art_missing"
+    assert missing_message =~ "artifact-record --content-base64 <bytes>"
 
     assert {:error, %Mementos.Refusal{code: "operational_evidence_invalid"}} =
              validate.(put_in(call, [:params, :content_sha256], "not-a-digest"))
@@ -537,7 +589,7 @@ defmodule Tightbeam.FileEffectValidationPortTest do
              )
   end
 
-  test "a captured artifact does not replace code commit refs: the verdict carries an FYI", ctx do
+  test "a captured artifact does not replace code commit refs", ctx do
     captured = capture(ctx, "code result")
     snapshot = Rules.effective_snapshot() |> Map.put(:policies, [])
 
@@ -569,18 +621,9 @@ defmodule Tightbeam.FileEffectValidationPortTest do
                ctx.assignment_id
              ])
 
-    expected_fyi = [
-      "FYI: this verified verdict carries no commit refs; decide for yourself whether that is acceptable"
-    ]
+    assert %{code: "invalid_commit_refs"} = file.(call)
 
-    assert %{attest: %{id: attest_id, commitRefs: nil} = attest, fyi: ^expected_fyi} =
-             file.(call)
-
-    assert {attest.artifactId, attest.contentSha256} == {captured.id, captured.hash}
-    assert attest.fyi == expected_fyi
-
-    assert [%{id: ^attest_id, fyi: ^expected_fyi}] =
-             Tightbeam.Assignments.list_attests(ctx.db, ctx.assignment_id)
+    assert [] == Tightbeam.Assignments.list_attests(ctx.db, ctx.assignment_id)
   end
 
   test "legacy code remains outside operational evidence under an overbroad policy", ctx do
@@ -662,7 +705,7 @@ defmodule Tightbeam.FileEffectValidationPortTest do
     assert Mementos.current(ctx.db, "attest", attest_id, "example/progress") == ["observed"]
   end
 
-  test "verified accepts artifact-only evidence without git refs and records an empty claim with an FYI",
+  test "verified requires exact artifact-only evidence and refuses bare or mismatched claims",
        ctx do
     {:ok, _} =
       DB.query(
@@ -702,14 +745,9 @@ defmodule Tightbeam.FileEffectValidationPortTest do
       Rules.with_snapshot(snapshot, fn -> ctx.handlers["attest"].(candidate) end)
     end
 
-    no_refs_fyi = [
-      "FYI: this verified verdict carries no commit refs; decide for yourself whether that is acceptable"
-    ]
+    assert %{code: "operational_receipts_required"} = file.(call)
 
-    assert %{attest: %{id: empty_id, commitRefs: nil, artifactId: nil}, fyi: ^no_refs_fyi} =
-             file.(call)
-
-    assert %{attest: %{id: empty_refs_id, artifactId: nil}, fyi: ^no_refs_fyi} =
+    assert %{code: "operational_receipts_required"} =
              file.(put_in(call, [:params, :commit_refs], []))
 
     {:ok, _} =
@@ -750,13 +788,11 @@ defmodule Tightbeam.FileEffectValidationPortTest do
 
     other_digest = String.duplicate("f", 64)
 
-    digest_fyi = [
-      "FYI: the captured bytes of artifact #{captured.id} have sha256 #{captured.hash}; " <>
-        "this verdict cites #{other_digest}; decide for yourself whether that is acceptable"
-    ]
-
-    assert %{attest: %{id: digest_id, contentSha256: ^other_digest}, fyi: ^digest_fyi} =
+    assert %{code: "operational_evidence_hash_mismatch", message: mismatch} =
              file.(put_in(artifact_only, [:params, :content_sha256], other_digest))
+
+    assert mismatch =~ "cited #{captured.id}:#{other_digest}"
+    assert mismatch =~ "captured bytes sha256 #{captured.hash}"
 
     {:ok, _} =
       DB.query(
@@ -767,21 +803,15 @@ defmodule Tightbeam.FileEffectValidationPortTest do
         ]
       )
 
-    assert %{attest: %{id: files_id, artifactId: nil}, fyi: ^no_refs_fyi} = file.(call)
+    assert %{code: "invalid_commit_refs"} = file.(call)
 
     assert Map.new(
              Tightbeam.Assignments.list_attests(ctx.db, ctx.assignment_id),
              &{&1.id, Map.get(&1, :fyi)}
-           ) == %{
-             empty_id => no_refs_fyi,
-             empty_refs_id => no_refs_fyi,
-             artifact_only_id => nil,
-             digest_id => digest_fyi,
-             files_id => no_refs_fyi
-           }
+           ) == %{artifact_only_id => nil}
   end
 
-  test "verified filing binds captured evidence, inline metadata, and FYIs in one transaction",
+  test "verified filing binds exact captured evidence and inline metadata in one transaction",
        ctx do
     {:ok, _} =
       DB.query(
@@ -849,21 +879,15 @@ defmodule Tightbeam.FileEffectValidationPortTest do
     assert {:ok, [[0]]} = DB.query(ctx.db, "SELECT count(*) FROM record_fyis")
     assert Mementos.current(ctx.db, "attest", "missing", "example/evidence") == []
 
-    # A digest that differs from the captured bytes is filed with its metadata
-    # and FYI in the same transaction.
+    # A digest that differs from the captured bytes is refused in the same
+    # transaction, including its inline metadata.
     zeros = String.duplicate("0", 64)
 
-    digest_fyi = [
-      "FYI: the captured bytes of artifact #{captured.id} have sha256 #{captured.hash}; " <>
-        "this verdict cites #{zeros}; decide for yourself whether that is acceptable"
-    ]
-
-    assert %{attest: %{contentSha256: ^zeros} = mismatched, fyi: ^digest_fyi} =
+    assert %{code: "operational_evidence_hash_mismatch"} =
              file.(put_in(call, [:params, :content_sha256], zeros))
 
-    assert Mementos.current(ctx.db, "attest", mismatched.id, "example/evidence") == [
-             "receipt:one"
-           ]
+    assert {:ok, [[0]]} = DB.query(ctx.db, "SELECT count(*) FROM attests")
+    assert Mementos.current(ctx.db, "attest", "missing", "example/evidence") == []
 
     assert %{attest: filed} = result = file.(call)
     refute Map.has_key?(result, :fyi)
@@ -881,10 +905,7 @@ defmodule Tightbeam.FileEffectValidationPortTest do
     assert Map.new(
              Tightbeam.Assignments.list_attests(ctx.db, ctx.assignment_id),
              &{&1.id, {&1.artifactId, &1.contentSha256, Map.get(&1, :fyi)}}
-           ) == %{
-             mismatched.id => {artifact_id, zeros, digest_fyi},
-             filed.id => {artifact_id, digest, nil}
-           }
+           ) == %{filed.id => {artifact_id, digest, nil}}
 
     assert Mementos.current(ctx.db, "attest", filed.id, "example/evidence") == ["receipt:one"]
 

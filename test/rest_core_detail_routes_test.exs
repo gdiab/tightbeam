@@ -4156,6 +4156,56 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
     assert legacy.status == 200
     refute Enum.any?(JSON.decode!(legacy.resp_body)["items"], &Map.has_key?(&1, "activeTurnSeqs"))
 
+    commit_refs = [
+      %{"repo" => "testhost:/tmp/core-detail", "commit" => String.duplicate("a", 40)}
+    ]
+
+    query!(
+      ctx.db,
+      "INSERT INTO attests(id,assignmentId,kind,verdictKind,bySession,commitRefs,ts) " <>
+        "VALUES(?,?,'verdict','verified',?,?,?)",
+      [
+        "att_core_detail_verified",
+        ctx.assignment.id,
+        creator,
+        JSON.encode!(commit_refs),
+        1
+      ]
+    )
+
+    query!(
+      ctx.db,
+      "INSERT INTO assignments(id,subject,holderKey,openedBySession,openedAt,state,workItemId," <>
+        "reviewsAssignmentId) VALUES(?,?,?,?,?,'open',?,?)",
+      [
+        "asg_core_detail_review",
+        "Core detail evidence review",
+        "core-detail-independent-reviewer",
+        creator,
+        1,
+        id,
+        ctx.assignment.id
+      ]
+    )
+
+    query!(
+      ctx.db,
+      "INSERT INTO assignment_effects(assignmentId,effectKind) VALUES(?,'review')",
+      ["asg_core_detail_review"]
+    )
+
+    query!(
+      ctx.db,
+      "INSERT INTO attests(id,assignmentId,kind,verdictKind,bySession,commitRefs,ts) " <>
+        "VALUES(?,'asg_core_detail_review','verdict','reviewed-clean',?,?,?)",
+      [
+        "att_core_detail_reviewed_clean",
+        "core-detail-independent-reviewer",
+        JSON.encode!(commit_refs),
+        2
+      ]
+    )
+
     assert %{attest: %{id: _}} =
              Assignments.__handle__(ctx.db, "attest", %{
                verb: "attest",

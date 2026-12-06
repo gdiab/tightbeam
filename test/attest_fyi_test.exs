@@ -1,8 +1,8 @@
 defmodule Tightbeam.AttestFyiTest do
   @moduledoc """
-  Attest checks that compare a well-formed request with recorded state accept
-  the write and state each mismatch as one neutral FYI line. Checks that keep
-  a record from being stored, or that guard custody or ownership, still refuse.
+  Attest checks keep informational FYIs separate from qualifying evidence.
+  Missing or non-qualifying completion and producer evidence refuses, while
+  accepted records may still state unrelated informational differences.
   """
 
   use Tightbeam.TestCase, async: false
@@ -110,7 +110,7 @@ defmodule Tightbeam.AttestFyiTest do
     assert_neutral(expected)
   end
 
-  test "a code completion whose clean review omits a verified commit is recorded with an FYI",
+  test "a code completion whose clean review omits a verified commit refuses",
        ctx do
     a = String.duplicate("a", 40)
     b = String.duplicate("b", 40)
@@ -132,46 +132,26 @@ defmodule Tightbeam.AttestFyiTest do
 
     refute Map.has_key?(verified, :fyi)
 
-    completion = attest(ctx, ctx.holder, ctx.code, "completion")
-    expected = [fyi("the latest independent clean review does not list verified commit #{b}")]
+    assert %{code: "inapplicable_code_evidence", message: message} =
+             attest(ctx, ctx.holder, ctx.code, "completion")
 
-    assert completion.fyi == expected
-    assert completion.attest.fyi == expected
-    assert Tightbeam.StateResources.attest(completion.attest)["fyi"] == expected
-    assert completion.assignment.state == "closed"
-    assert completion.assignment.outcome == "completed"
-    assert read_back(ctx, ctx.code, completion.attest.id).fyi == expected
-    assert_neutral(expected)
-
-    # The closed assignment still refuses another completion.
-    assert %{code: "assignment_closed"} = attest(ctx, ctx.holder, ctx.code, "completion")
+    assert message =~ b
   end
 
-  test "a code completion without holder verification or independent review lists each missing fact",
+  test "a code completion without holder verification or independent review refuses",
        ctx do
-    completion = attest(ctx, ctx.holder, ctx.code, "completion")
-
-    expected = [
-      fyi("this code assignment has no verified verdict from its holder"),
-      fyi("this code assignment has no review conclusion")
-    ]
-
-    assert completion.fyi == expected
-    assert completion.assignment.state == "closed"
-    assert read_back(ctx, ctx.code, completion.attest.id).fyi == expected
-    assert_neutral(expected)
+    assert %{code: "inapplicable_code_evidence"} =
+             attest(ctx, ctx.holder, ctx.code, "completion")
   end
 
-  test "a counted review without holder verification names only the missing verification", ctx do
+  test "a counted review without holder verification still refuses", ctx do
     attest(ctx, ctx.reviewer, ctx.review, "verdict", verdict_kind: "reviewed-clean")
 
-    completion = attest(ctx, ctx.holder, ctx.code, "completion")
-    assert completion.fyi == [fyi("this code assignment has no verified verdict from its holder")]
-    assert completion.assignment.state == "closed"
-    assert_neutral(completion.fyi)
+    assert %{code: "inapplicable_code_evidence"} =
+             attest(ctx, ctx.holder, ctx.code, "completion")
   end
 
-  test "a verified completion names ignored review kinds and the counted vocabulary", ctx do
+  test "ignored review kinds do not qualify a verified completion", ctx do
     a = String.duplicate("a", 40)
     attest(ctx, ctx.holder, ctx.code, "verdict", verdict_kind: "verified", commit_refs: refs([a]))
 
@@ -183,39 +163,16 @@ defmodule Tightbeam.AttestFyiTest do
     # An unrelated card's verdict is outside the linked-review diagnostic.
     attest(ctx, ctx.holder, ctx.evidence, "verdict", verdict_kind: "unrelated")
 
-    completion = attest(ctx, ctx.holder, ctx.code, "completion")
-
-    expected = [
-      fyi(
-        "holder verification conclusion: verified; counted review conclusion: absent; " <>
-          "linked review verdicts ignored for their kind: #{ctx.review}: clean, " <>
-          "#{ctx.review}: findings; counted review kinds are reviewed-clean and changes-requested"
-      ),
-      fyi("this code assignment has no review conclusion")
-    ]
-
-    assert completion.fyi == expected
-    assert completion.attest.fyi == expected
-    assert completion.assignment.state == "closed"
-    assert read_back(ctx, ctx.code, completion.attest.id).fyi == expected
-    assert_neutral(expected)
+    assert %{code: "inapplicable_code_evidence"} =
+             attest(ctx, ctx.holder, ctx.code, "completion")
   end
 
-  test "ignored review diagnostics distinguish absent verification and a counted review", ctx do
+  test "ignored review diagnostics do not replace absent verification", ctx do
     attest(ctx, ctx.reviewer, ctx.review, "verdict", verdict_kind: "clean")
     attest(ctx, ctx.reviewer, ctx.review, "verdict", verdict_kind: "reviewed-clean")
 
-    completion = attest(ctx, ctx.holder, ctx.code, "completion")
-    assert [diagnostic, missing_verification] = completion.fyi
-    assert diagnostic =~ "holder verification conclusion: absent"
-    assert diagnostic =~ "counted review conclusion: reviewed-clean"
-    assert diagnostic =~ "#{ctx.review}: clean"
-
-    assert missing_verification ==
-             fyi("this code assignment has no verified verdict from its holder")
-
-    assert completion.assignment.state == "closed"
-    assert_neutral(completion.fyi)
+    assert %{code: "inapplicable_code_evidence"} =
+             attest(ctx, ctx.holder, ctx.code, "completion")
   end
 
   test "a code completion with full evidence carries no FYI", ctx do
@@ -259,18 +216,15 @@ defmodule Tightbeam.AttestFyiTest do
     assert cleared.assignment.state == "closed"
   end
 
-  test "a holder verification without commit refs is recorded with an FYI", ctx do
-    expected = [fyi("this verified verdict carries no commit refs")]
+  test "a holder verification without commit refs refuses", ctx do
+    assert %{code: "invalid_commit_refs"} =
+             attest(ctx, ctx.holder, ctx.code, "verdict", verdict_kind: "verified")
 
-    no_refs = attest(ctx, ctx.holder, ctx.code, "verdict", verdict_kind: "verified")
-    assert no_refs.fyi == expected
-    assert no_refs.attest.verdictKind == "verified"
-
-    empty =
-      attest(ctx, ctx.holder, ctx.code, "verdict", verdict_kind: "verified", commit_refs: [])
-
-    assert empty.fyi == expected
-    assert read_back(ctx, ctx.code, empty.attest.id).fyi == expected
+    assert %{code: "invalid_commit_refs"} =
+             attest(ctx, ctx.holder, ctx.code, "verdict",
+               verdict_kind: "verified",
+               commit_refs: []
+             )
   end
 
   test "commit refs on attest kinds the completion checks do not read are recorded with an FYI",
@@ -379,7 +333,7 @@ defmodule Tightbeam.AttestFyiTest do
              )
   end
 
-  test "operational evidence differences are recorded with FYIs and malformed pairs still refuse",
+  test "operational evidence differences refuse and exact evidence carries no FYI",
        ctx do
     good = capture(ctx, ctx.evidence, "operation result")
     accepted = verified_with(ctx, ctx.evidence, good.id, good.hash)
@@ -387,30 +341,16 @@ defmodule Tightbeam.AttestFyiTest do
     assert accepted.attest.artifactId == good.id
 
     cited = String.duplicate("e", 64)
-    digest = verified_with(ctx, ctx.evidence, good.id, cited)
-
-    assert digest.fyi == [
-             fyi(
-               "the captured bytes of artifact #{good.id} have sha256 #{good.hash}; this verdict cites #{cited}"
-             )
-           ]
+    assert %{code: "operational_evidence_hash_mismatch"} =
+             verified_with(ctx, ctx.evidence, good.id, cited)
 
     uncaptured = capture(ctx, ctx.evidence, nil)
-    missing = verified_with(ctx, ctx.evidence, uncaptured.id, cited)
-
-    assert hd(missing.fyi) ==
-             fyi(
-               "artifact #{uncaptured.id} has no captured content, so its sha256 was not compared with its bytes"
-             )
+    assert %{code: "content_not_captured"} =
+             verified_with(ctx, ctx.evidence, uncaptured.id, cited)
 
     from_code_card = capture(ctx, ctx.code, "code card output")
-    attributed = verified_with(ctx, ctx.evidence, from_code_card.id, from_code_card.hash)
-
-    assert attributed.fyi == [
-             fyi("artifact #{from_code_card.id} was recorded for assignment #{ctx.code}")
-           ]
-
-    assert_neutral(digest.fyi ++ missing.fyi ++ attributed.fyi)
+    assert %{code: "operational_evidence_unattributed"} =
+             verified_with(ctx, ctx.evidence, from_code_card.id, from_code_card.hash)
 
     assert %{code: "operational_evidence_invalid"} =
              verified_with(ctx, ctx.evidence, good.id, "not-a-digest")
@@ -457,15 +397,13 @@ defmodule Tightbeam.AttestFyiTest do
 
     refute Map.has_key?(review.(), :fyi)
 
-    later = attest(ctx, ctx.holder, ctx.evidence, "verdict", verdict_kind: "verified")
-    assert later.fyi == [fyi("this verified verdict carries no commit refs")]
+    assert %{code: "operational_receipts_required"} =
+             attest(ctx, ctx.holder, ctx.evidence, "verdict", verdict_kind: "verified")
 
-    lines = review.().fyi
-    assert lines == [fyi(cited <> "; the producer's latest verified verdict has no artifact")]
-    assert_neutral(lines)
+    refute Map.has_key?(review.(), :fyi)
   end
 
-  test "an artifact outside the selected evidence route is recorded unchecked with an FYI", ctx do
+  test "an artifact outside the selected evidence route cannot replace commit refs", ctx do
     {:ok, _} =
       DB.query(ctx.db, "INSERT INTO assignment_files(assignmentId,path) VALUES(?1,?2)", [
         ctx.evidence,
@@ -473,18 +411,11 @@ defmodule Tightbeam.AttestFyiTest do
       ])
 
     artifact = capture(ctx, ctx.evidence, "file result")
-    result = verified_with(ctx, ctx.evidence, artifact.id, artifact.hash)
+    assert %{code: "invalid_commit_refs"} =
+             verified_with(ctx, ctx.evidence, artifact.id, artifact.hash)
 
-    assert result.fyi == [
-             fyi(
-               "the artifact on this verdict was not checked as operational evidence because " <>
-                 "declared files are present for this assignment"
-             ),
-             fyi("this verified verdict carries no commit refs")
-           ]
-
-    assert result.attest.artifactId == artifact.id
-    assert_neutral(result.fyi)
+    assert {:ok, [[0]]} =
+             DB.query(ctx.db, "SELECT count(*) FROM attests WHERE assignmentId=?1", [ctx.evidence])
   end
 
   test "a completion while cannot-proceed stands still refuses", ctx do

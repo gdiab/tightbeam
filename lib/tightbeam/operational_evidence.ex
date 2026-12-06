@@ -5,8 +5,9 @@ defmodule Tightbeam.OperationalEvidence do
   alias Tightbeam.DB.Txn
 
   # Eligibility and the applicable evidence route belong to the loaded policy.
-  # This checks only the submitted artifact and its original producer. It
-  # returns the validated pair and the plain facts of any mismatch it found.
+  # This checks only the submitted artifact and its original producer. A
+  # retained artifact route is evidence only when its captured bytes, cited
+  # digest, recorded digest, and assignment attribution all agree.
   def validate!(%Txn{} = txn, call) do
     assignment_id = call.params[:assignment_id]
     artifact_id = call.params[:artifact_id]
@@ -44,59 +45,59 @@ defmodule Tightbeam.OperationalEvidence do
     unless is_binary(digest) and Regex.match?(~r/\A[0-9a-f]{64}\z/, digest),
       do: invalid!("contentSha256", "does not match the captured artifact bytes")
 
-    # Spec row A14: attribution differences within one owner user are facts.
     attribution =
       [
-        artifact.created_by_session != holder &&
-          "by #{artifact.created_by_session || "no session"}",
         artifact.produced_by_assignment_id != assignment_id &&
-          "for assignment #{artifact.produced_by_assignment_id || "none"}",
-        artifact.work_item_id != work_item_id && "on work item #{artifact.work_item_id || "none"}"
+          "producing assignment is #{artifact.produced_by_assignment_id || "none"}, " <>
+            "expected #{assignment_id}",
+        artifact.work_item_id != work_item_id &&
+          "work item is #{artifact.work_item_id || "none"}, expected #{work_item_id}",
+        artifact.created_by_session != holder &&
+          "creating session is #{artifact.created_by_session || "none"}, expected #{holder}"
       ]
       |> Enum.filter(& &1)
 
-    facts =
-      if attribution == [],
-        do: [],
-        else: ["artifact #{artifact_id} was recorded " <> Enum.join(attribution, " ")]
-
     content = ArtifactEvidence.get(call, artifact)
-
-    # Spec rows A13 and A15: missing captured content and differing digests
-    # are recorded as facts.
-    {facts, actual} =
-      case content do
-        nil ->
-          {facts ++
-             [
-               "artifact #{artifact_id} has no captured content, so its sha256 was not " <>
-                 "compared with its bytes"
-             ], nil}
-
-        %{actual: actual} ->
-          if digest == actual,
-            do: {facts, actual},
-            else:
-              {facts ++
-                 [
-                   "the captured bytes of artifact #{artifact_id} have sha256 #{actual}; " <>
-                     "this verdict cites #{digest}"
-                 ], actual}
-      end
-
+    actual = content && content.actual
     recorded = artifact.content_sha256
 
-    facts =
-      if digest != recorded and recorded != actual,
-        do:
-          facts ++
-            [
-              "artifact #{artifact_id} is recorded with sha256 #{recorded || "none"}; " <>
-                "this verdict cites sha256 #{digest}"
-            ],
-        else: facts
+    mismatch? = digest != recorded or (not is_nil(content) and digest != actual)
 
-    {%{assignment_id: assignment_id, artifact_id: artifact_id, sha256: digest}, facts}
+    failures =
+      []
+      |> maybe_add_failure(
+        attribution != [],
+        "artifact #{artifact_id} is not self-attributed: #{Enum.join(attribution, "; ")}; " <>
+          "record the artifact from the holder session with --work-item #{work_item_id} " <>
+          "--produced-by-assignment #{assignment_id}"
+      )
+      |> maybe_add_failure(
+        is_nil(content),
+        "artifact #{artifact_id} has no captured content; record it again with " <>
+          "artifact-record --content-base64 <bytes> (or the carried --capture route), " <>
+          "then cite the new artifact id and hash"
+      )
+      |> maybe_add_failure(
+        mismatch?,
+        mismatch_message(artifact_id, digest, actual, recorded)
+      )
+
+    case failures do
+      [] ->
+        :ok
+
+      failures ->
+        code =
+          cond do
+            attribution != [] -> "operational_evidence_unattributed"
+            is_nil(content) -> "content_not_captured"
+            true -> "operational_evidence_hash_mismatch"
+          end
+
+        raise(Mementos.Refusal, code: code, message: Enum.join(failures, "; "))
+    end
+
+    {%{assignment_id: assignment_id, artifact_id: artifact_id, sha256: digest}, []}
   end
 
   # The artifact belongs to the owner user of its work item, or of the session
@@ -118,11 +119,32 @@ defmodule Tightbeam.OperationalEvidence do
     end
   end
 
+  defp mismatch_message(artifact_id, digest, actual, recorded) do
+    remedy =
+      if not is_nil(actual) and actual == recorded do
+        "cite the captured artifact as --artifact #{artifact_id} --sha256 #{recorded}; " <>
+          "on an operational card, --receipt #{artifact_id}:#{recorded} is also valid"
+      else
+        "record a corrected immutable artifact with captured bytes using " <>
+          "artifact-record --content-base64 <bytes> or the carried --capture route"
+      end
+
+    "artifact #{artifact_id} evidence does not match: cited #{artifact_id}:#{digest}; " <>
+      "captured bytes sha256 #{actual || "unavailable"}; recorded hash #{recorded || "none"}; " <>
+      remedy
+  end
+
+  defp maybe_add_failure(failures, true, message), do: failures ++ [message]
+  defp maybe_add_failure(failures, false, _message), do: failures
+
   defp unavailable!(id),
     do:
       raise(Mementos.Refusal,
         code: "content_not_captured",
-        message: "captured content unavailable for #{id}; record a corrected immutable artifact"
+        message:
+          "captured content unavailable for #{id}; record the artifact again with " <>
+            "artifact-record --content-base64 <bytes> (or the carried --capture route), " <>
+            "then cite the new artifact id and hash"
       )
 
   defp invalid!(field, reason),

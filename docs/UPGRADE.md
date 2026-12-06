@@ -628,6 +628,16 @@ upgrade-preservation check that matrix did not cover.
 
 ## 0.1.16 to 0.1.17: the engineering kungfu no longer ships
 
+Before completing non-code release, review, coordination, evidence, policy, or
+live-mutation cards after this upgrade, check any cited artifact evidence. The
+artifact must contain captured bytes, the cited SHA-256 must match both those
+bytes and the recorded hash, and the card's holder must have recorded it for
+that card and work item. Evidence that previously passed with an informational
+FYI now refuses until corrected. Follow the refusal's remedy: capture the bytes
+in a new immutable artifact, cite the matching recorded hash, or record it from
+the holder session with the correct work item and producing assignment. This is
+a deliberate admission change, not permission to weaken evidence requirements.
+
 0.1.17 stops shipping the `agentic-engineering` kungfu and makes Uncle Enzo the
 primary kungfu. An organization that learned the engineering bundle keeps it
 through the upgrade, and its sessions keep working. To remove it afterwards,

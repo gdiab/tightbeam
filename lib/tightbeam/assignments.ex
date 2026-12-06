@@ -3892,19 +3892,13 @@ defmodule Tightbeam.Assignments do
   defp settle_completed_assignment_after_review_in_txn(txn, call, producer, completion) do
     qualified? =
       if producer.effectKind == "code" do
-        verification =
-          latest_verification_conclusion_in_txn(txn, producer.id, producer.holderKey)
+        settlement_call =
+          call
+          |> put_in([:params, :assignment_id], producer.id)
+          |> put_in([:params, :kind], "completion")
+          |> Map.put(:review_pending, false)
 
-        review = latest_review_conclusion_in_txn(txn, producer.id)
-
-        match?(
-          %{kind: "verified", holder: holder} when holder == producer.holderKey,
-          verification
-        ) and
-          match?(
-            %{kind: "reviewed-clean", holder: holder} when holder != producer.holderKey,
-            review
-          )
+        match?({:ok, _}, applicable_code_completion_in_txn(txn, producer, settlement_call))
       else
         true
       end
@@ -5418,9 +5412,9 @@ defmodule Tightbeam.Assignments do
        when kind != "completion",
        do: {:ok, call}
 
-  # Spec rows A1 and A2: a code completion without a holder verification, an
-  # independent clean review, or review coverage of the verified commits is
-  # recorded with one FYI per missing fact.
+  # Code completion requires a holder verification and exact independent
+  # review coverage, either through the linked review or the commit-keyed
+  # fallback. Informational FYIs never substitute for these facts.
   defp applicable_code_completion_in_txn(txn, %{effectKind: "code"} = assignment, call) do
     review = latest_review_conclusion_in_txn(txn, assignment.id)
     verification = latest_verification_conclusion_in_txn(txn, assignment.id, assignment.holderKey)
