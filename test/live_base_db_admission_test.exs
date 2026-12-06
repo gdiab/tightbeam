@@ -75,6 +75,8 @@ defmodule Tightbeam.LiveBaseDBAdmissionTest do
     config = %{base_dir: base, guard_inputs: []}
     children = Tightbeam.Application.children(config)
 
+    # Stage 1 S1.2: the DB owner itself takes the base lock before it opens state.db
+    # for writing (device_recovery_cli_test), so there is no separate lock child.
     assert [{Tightbeam.Diagnostics, diagnostics}, {DB, options}, {Tightbeam.Boot, ^config} | _] =
              children
 

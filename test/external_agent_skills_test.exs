@@ -4,7 +4,7 @@ defmodule Tightbeam.ExternalAgentSkillsTest do
   @cli_name "tightbeam-cli"
   @cli_description "Work an assigned Tightbeam card through the tightbeam CLI. Use when an external agent holds a Tightbeam session credential in its worktree and must read its assignment, record results, ask its owner for decisions, or contact Main without a served Tightbeam identity."
   @operator_name "tightbeam-operator"
-  @operator_description "Operate a Tightbeam organization from outside it on behalf of a named user. Use when an agent that is not a Tightbeam session must inspect work, present or rule on decision requests, file and route work to a delivery owner, or wake sessions through the tightbeam CLI."
+  @operator_description "Operate a Tightbeam organization from outside it on behalf of a named user. Use when an agent that is not a Tightbeam session must inspect work, present decision requests and relay rulings, file and route work to a delivery owner, or wake sessions through the tightbeam CLI."
 
   @cli_commands [
     {"--help", ["--help"]},
@@ -67,7 +67,28 @@ defmodule Tightbeam.ExternalAgentSkillsTest do
     end
 
     assert operator =~ "Pass `--as-user <userId>` on every command"
-    assert operator =~ "tightbeam operator-rule <decisionRequestId> --decision"
+    assert operator =~ "/tightbeam rule <decisionRequestId> <exact label>"
+
+    # Core fix (A): device, user and host acts need an admin-paired device (C2);
+    # an operator ruling belongs to the request's owner on their own device (C12).
+    gates = String.replace(operator, ~r/\s+/, " ")
+    assert gates =~ "registering a host need a device paired to an admin user"
+    assert gates =~ "A user who is not an admin cannot send them."
+    assert gates =~ "Ruling an operator request belongs to that request's owner"
+    assert gates =~ "An admin cannot rule another user's request."
+    assert gates =~ "The only delegated route is the owner's Main session."
+
+    # Stage 1 S3: the outside operator names both device commands and never sends,
+    # runs or delegates them, nor enters a code or secret.
+    assert gates =~ "Issuing a pairing code (`/tightbeam approve-device`)"
+    assert gates =~ "enrolling a recovery secret (`/tightbeam recovery-enroll`)"
+
+    assert gates =~
+             "Do not send or run any of these, and do not ask a session or another agent to."
+
+    assert gates =~ "Never enter a pairing code or recovery secret anywhere"
+    assert operator =~ "Never run `operator-rule` on an operator request yourself."
+    refute operator =~ "tightbeam operator-rule"
     assert operator =~ "tightbeam work-item-handoff --title"
     refute operator =~ "INSERT INTO"
     refute operator =~ "UPDATE work_items"
@@ -79,8 +100,9 @@ defmodule Tightbeam.ExternalAgentSkillsTest do
     for name <- shipped_skill_names() do
       bytes = skill_bytes(name)
 
+      # `/tightbeam …` lines are Clawline user commands, not CLI commands.
       commands =
-        Regex.scan(~r/\btightbeam ([a-z][a-z-]*)/, bytes, capture: :all_but_first)
+        Regex.scan(~r/(?<![\w\/])tightbeam ([a-z][a-z-]*)/, bytes, capture: :all_but_first)
         |> List.flatten()
         |> Enum.uniq()
 

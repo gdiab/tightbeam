@@ -58,25 +58,49 @@ defmodule Tightbeam.Wire.SocketTest do
   defmodule MainSeedFailureDB do
     use GenServer
 
-    def start_link({name, db, error}),
-      do: GenServer.start_link(__MODULE__, {db, error}, name: name)
+    def start_link({name, db, error, parent}),
+      do: GenServer.start_link(__MODULE__, {db, error, parent}, name: name)
 
     def init(state), do: {:ok, state}
 
-    def handle_call({:db_call, _envelope, {:transaction, _fun}}, _from, {db, error}) do
-      {:reply, {:error, error}, {db, error}}
+    # Stage 1 S2.3: device auth first runs DeviceLifecycle.sign_in/2's delivery
+    # transaction, before the personal Main seed. That one transaction reaches the
+    # real database; every other transaction, including any other DeviceLifecycle
+    # one, fails with the seed error. Each decision is reported to the test.
+    def handle_call({:db_call, _envelope, {:transaction, fun}} = request, _from, state),
+      do: {:reply, transaction(fun, request, state), state}
+
+    def handle_call({:db_call, envelope, request}, _from, {db, _error, _parent} = state) do
+      {:reply, GenServer.call(db, {:db_call, envelope, request}), state}
     end
 
-    def handle_call({:db_call, envelope, request}, _from, {db, error}) do
-      {:reply, GenServer.call(db, {:db_call, envelope, request}), {db, error}}
+    def handle_call({:transaction, fun} = request, _from, state),
+      do: {:reply, transaction(fun, request, state), state}
+
+    def handle_call(request, _from, {db, _error, _parent} = state) do
+      {:reply, GenServer.call(db, request), state}
     end
 
-    def handle_call({:transaction, _fun}, _from, {db, error}) do
-      {:reply, {:error, error}, {db, error}}
+    defp transaction(fun, request, {db, error, parent}) do
+      {module, name} = origin(fun)
+      sign_in? = module == Tightbeam.DeviceLifecycle and String.starts_with?(name, "-sign_in/2-")
+      send(parent, {__MODULE__, if(sign_in?, do: :passed, else: :injected), module, name})
+      if sign_in?, do: GenServer.call(db, request), else: {:error, error}
     end
 
-    def handle_call(request, _from, {db, error}) do
-      {:reply, GenServer.call(db, request), {db, error}}
+    # Where the transaction's own callback, unwrapped from the DB client's envelope,
+    # was compiled: its module and its name, which for a closure is
+    # `-<enclosing function>/<arity>-fun-<n>-`.
+    defp origin(fun) do
+      callback =
+        case Tightbeam.DBObservation.transaction_metadata(fun) do
+          {:ok, _envelope, original} -> original
+          :none -> fun
+        end
+
+      {:module, module} = :erlang.fun_info(callback, :module)
+      {:name, name} = :erlang.fun_info(callback, :name)
+      {module, Atom.to_string(name)}
     end
   end
 
@@ -108,7 +132,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "registry restart closes an authenticated socket", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "restart",
         claimed_name: "Client",
         platform: nil,
@@ -159,7 +183,7 @@ defmodule Tightbeam.Wire.SocketTest do
     end)
 
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "chat-e2e",
         claimed_name: "Flynn",
         platform: nil,
@@ -458,7 +482,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "a raised chat handler reaches the socket with its secrets masked", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "chat-raise",
         claimed_name: "Flynn",
         platform: nil,
@@ -505,7 +529,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "chat error frame preserves a DB failure and its failed rollback diagnostic", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "chat-db-failure",
         claimed_name: "Flynn",
         platform: nil,
@@ -562,6 +586,57 @@ defmodule Tightbeam.Wire.SocketTest do
     refute_receive {:db_failure_reporting_callback_called, _db_pid}, 0
   end
 
+  test "S2.2/P8a: shape and nothing-outstanding refusals never spend a device's pairing budget",
+       ctx do
+    admission = :"socket_admission_#{System.unique_integer([:positive])}"
+    start_supervised!({Tightbeam.PairingAdmission, name: admission})
+    deps = Map.merge(ctx.deps, %{pairing_admission: admission, pair_per_min: 5})
+
+    send_pair = fn device_id, claimed ->
+      {:ok, state} = Socket.init(deps)
+
+      frame = %{
+        "type" => "pair_request",
+        "protocolVersion" => 1,
+        "deviceId" => device_id,
+        "claimedName" => claimed
+      }
+
+      {:stop, :normal, 1000, {:text, reply}, _} =
+        Socket.handle_in({JSON.encode!(frame), opcode: :text}, state)
+
+      JSON.decode!(reply)
+    end
+
+    # Ten times the budget of uncoded, malformed and (no code issued yet) code-shaped
+    # requests from one device id: each refused by shape or nothing-outstanding.
+    for n <- 1..10 do
+      assert %{"reason" => "pairing_code_required"} = send_pair.("victim", "Phone #{n}")
+      assert %{"reason" => "pairing_code_required"} = send_pair.("victim", "Phone TB-0000-00")
+
+      assert %{"reason" => "pairing_code_invalid"} =
+               send_pair.("victim", "Phone TB-0000-0000-0000")
+    end
+
+    # A code is issued; the same device id still has its whole budget for it.
+    admin = Tightbeam.TestDevices.paired!(ctx.db, "george", admin: true, device_id: "iphone")
+    {code, _record} = Tightbeam.TestDevices.issue_code!(ctx.db, admin)
+
+    assert %{"success" => true, "userId" => "george"} = send_pair.("victim", "Phone #{code}")
+
+    # The limit itself still applies to coded requests that reach admission: five
+    # wrong-coded requests spend another device's budget, and the sixth is refused
+    # before any verification.
+    {_code, _record} = Tightbeam.TestDevices.issue_code!(ctx.db, admin)
+
+    for _ <- 1..5 do
+      assert %{"reason" => "pairing_code_invalid"} =
+               send_pair.("guesser", "Guess TB-0000-0000-0000")
+    end
+
+    assert %{"reason" => "rate_limited"} = send_pair.("guesser", "Guess TB-0000-0000-0000")
+  end
+
   test "pair and auth failures use the contract reasons", ctx do
     {:ok, state} = Socket.init(ctx.deps)
 
@@ -575,7 +650,26 @@ defmodule Tightbeam.Wire.SocketTest do
     {:stop, :normal, 1000, {:text, frame}, _} =
       Socket.handle_in({JSON.encode!(pair), opcode: :text}, state)
 
-    assert %{"type" => "pair_result", "success" => true, "token" => token} = JSON.decode!(frame)
+    # Stage 1: pairing is one-time-code only, the cold start included; an uncoded
+    # request is refused pairing_code_required, names the way to a code, and
+    # creates no device row.
+    assert %{
+             "type" => "pair_result",
+             "success" => false,
+             "reason" => "pairing_code_required",
+             "message" => message
+           } = JSON.decode!(frame)
+
+    assert message =~ "/tightbeam approve-device"
+    assert Devices.by_id(ctx.db, "d1") == nil
+
+    {:paired, %{token: token}} =
+      Tightbeam.TestDevices.pair(ctx.db, %{
+        device_id: "d1",
+        claimed_name: "Flynn",
+        platform: nil,
+        model: nil
+      })
 
     Devices.revoke(ctx.db, "d1")
     {:ok, state} = Socket.init(ctx.deps)
@@ -595,7 +689,7 @@ defmodule Tightbeam.Wire.SocketTest do
     assert %{"success" => false, "reason" => "auth_failed"} = JSON.decode!(frame)
 
     assert {:pending, _} =
-             Devices.pair(ctx.db, %{
+             Tightbeam.TestDevices.pair(ctx.db, %{
                device_id: "d2",
                claimed_name: "Guest",
                platform: nil,
@@ -613,7 +707,12 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "auth registers, replays at most 500, then sends sync_complete", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{device_id: "d1", claimed_name: "Flynn", platform: nil, model: nil})
+      Tightbeam.TestDevices.pair(ctx.db, %{
+        device_id: "d1",
+        claimed_name: "Flynn",
+        platform: nil,
+        model: nil
+      })
 
     key = Org.personal_session_key(device.user_id)
 
@@ -654,7 +753,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "replay shares one message budget across hundreds of sessions and resumes", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "paged",
         claimed_name: "Reader",
         platform: nil,
@@ -708,7 +807,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "replay byte budget leaves the next message available through its cursor", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "byte-page",
         claimed_name: "Reader",
         platform: nil,
@@ -770,7 +869,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "one oversized replay row advances the cursor", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "oversized-page",
         claimed_name: "Reader",
         platform: nil,
@@ -818,7 +917,12 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "concurrent first auths converge on one personal main stream", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{device_id: "race", claimed_name: "Flynn", platform: nil, model: nil})
+      Tightbeam.TestDevices.pair(ctx.db, %{
+        device_id: "race",
+        claimed_name: "Flynn",
+        platform: nil,
+        model: nil
+      })
 
     proxy = :"main_seed_race_db_#{System.unique_integer([:positive])}"
     start_supervised!({MainSeedRaceDB, {proxy, ctx.db}})
@@ -930,7 +1034,7 @@ defmodule Tightbeam.Wire.SocketTest do
     }
 
     proxy = :main_seed_failure_db
-    start_supervised!({MainSeedFailureDB, {proxy, ctx.db, error}})
+    start_supervised!({MainSeedFailureDB, {proxy, ctx.db, error, self()}})
     deps = %{ctx.deps | db: proxy}
     {:ok, state} = Socket.init(deps)
     auth = %{"type" => "auth", "token" => device.token, "deviceId" => device.device_id}
@@ -946,11 +1050,27 @@ defmodule Tightbeam.Wire.SocketTest do
 
     assert Org.get(ctx.db, Org.personal_session_key(device.user_id)) == nil
     assert map_size(:sys.get_state(ctx.registry).conns) == 0
+
+    # The fixture admitted exactly sign_in/2's transaction, and the personal Main seed
+    # (Socket's own transaction) received the injected error.
+    assert_received {MainSeedFailureDB, :passed, Tightbeam.DeviceLifecycle, "-sign_in/2-" <> _}
+    assert_received {MainSeedFailureDB, :injected, Tightbeam.Wire.Socket, _}
+    refute_received {MainSeedFailureDB, :passed, _, _}
+
+    # Any other DeviceLifecycle transaction is refused by the fixture.
+    assert_raise MatchError, fn -> Tightbeam.DeviceLifecycle.expire_due(proxy) end
+
+    assert_received {MainSeedFailureDB, :injected, Tightbeam.DeviceLifecycle, "-expire_due/" <> _}
   end
 
   test "drain filters a mid-replay push already covered by the replay window", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{device_id: "d1", claimed_name: "Flynn", platform: nil, model: nil})
+      Tightbeam.TestDevices.pair(ctx.db, %{
+        device_id: "d1",
+        claimed_name: "Flynn",
+        platform: nil,
+        model: nil
+      })
 
     key = Org.personal_session_key(device.user_id)
 
@@ -1001,7 +1121,12 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "drain never deletes a stalled frame the replay window excluded", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{device_id: "d1", claimed_name: "Flynn", platform: nil, model: nil})
+      Tightbeam.TestDevices.pair(ctx.db, %{
+        device_id: "d1",
+        claimed_name: "Flynn",
+        platform: nil,
+        model: nil
+      })
 
     key = Org.personal_session_key(device.user_id)
 
@@ -1065,7 +1190,12 @@ defmodule Tightbeam.Wire.SocketTest do
   test "work-state-only auth skips chat material, gates inbound chat, and preserves class on re-auth",
        ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{device_id: "state", claimed_name: "State", platform: nil, model: nil})
+      Tightbeam.TestDevices.pair(ctx.db, %{
+        device_id: "state",
+        claimed_name: "State",
+        platform: nil,
+        model: nil
+      })
 
     {:ok, state} = Socket.init(ctx.deps)
 
@@ -1135,7 +1265,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "default connection re-auth preserves its lifetime class without re-registration", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "default-reauth",
         claimed_name: "Default",
         platform: nil,
@@ -1181,7 +1311,12 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "invalid subscription sets fail before seeding or registration", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{device_id: "bad", claimed_name: "Bad", platform: nil, model: nil})
+      Tightbeam.TestDevices.pair(ctx.db, %{
+        device_id: "bad",
+        claimed_name: "Bad",
+        platform: nil,
+        model: nil
+      })
 
     for subscriptions <- [[], ["unknown"]] do
       {:ok, state} = Socket.init(ctx.deps)

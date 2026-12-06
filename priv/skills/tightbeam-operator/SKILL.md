@@ -1,6 +1,6 @@
 ---
 name: tightbeam-operator
-description: Operate a Tightbeam organization from outside it on behalf of a named user. Use when an agent that is not a Tightbeam session must inspect work, present or rule on decision requests, file and route work to a delivery owner, or wake sessions through the tightbeam CLI.
+description: Operate a Tightbeam organization from outside it on behalf of a named user. Use when an agent that is not a Tightbeam session must inspect work, present decision requests and relay rulings, file and route work to a delivery owner, or wake sessions through the tightbeam CLI.
 ---
 
 # Operate a Tightbeam organization as an outside operator
@@ -22,11 +22,31 @@ to that person, so make only the changes they asked for. Reading is normally fin
 Local CLI-only commands such as `tightbeam skill list` and `tightbeam skill install` do
 not take `--as-user` and do not act on the organization.
 
-Creating work, waking sessions, ruling or withdrawing decisions, revoking or reopening
+Creating work, waking sessions, withdrawing decisions, revoking or reopening
 assignments, spawning, retiring or tuning sessions, onboarding credentials, learning
-kungfu, editing identity, and host or user administration each need the person's
-instruction for that operation. When the CLI refuses an action, report the exact code
-and message. Do not work around a refusal, and do not switch identity to get past one.
+kungfu and editing identity each need the person's instruction for that operation. When
+the CLI refuses an action, report the exact code and message. Do not work around a
+refusal, and do not switch identity to get past one.
+
+Some acts never come from you. The gateway accepts device, user and host acts and
+operator rulings only as `/tightbeam …` commands sent from a paired device in Clawline
+or Chat, and each has its own gate:
+
+- Issuing a pairing code (`/tightbeam approve-device`), denying or revoking a device;
+  enrolling a recovery secret (`/tightbeam recovery-enroll`); adding, promoting, demoting
+  or removing a user; and registering a host need a device paired to an admin user. A
+  user who is not an admin cannot send them.
+- Ruling an operator request belongs to that request's owner, from the owner's own
+  paired device. An admin cannot rule another user's request.
+- Recovering an admin's access, and issuing a pairing code without a paired device,
+  are that admin's own acts at a root shell on the gateway host:
+  `tightbeam recover-admin` and every `tightbeam root-admin` form.
+
+Do not send or run any of these, and do not ask a session or another agent to. Never
+enter a pairing code or recovery secret anywhere; they are shown only to the person who asked for them. Prepare
+the exact command or step and give it to whoever can perform it, saying the step is
+theirs. If that is not the person you act for, say so. The same holds for
+`tightbeam assimilate`, which ends in registering a host.
 
 ## Reach the right organization
 
@@ -175,15 +195,19 @@ For each live operator request, tell the person the background in plain words, t
 choice being asked, what each option would change, and the evidence on record. Do not
 add options and do not make the choice yourself.
 
-Record the person's choice with its exact option label, or their own words when the
-request has no options or they answered freely:
+The request's owner records their choice from their own paired device, with its exact
+option label, or their own words when the request has no options or they answered
+freely. Prepare the line for them to send in Clawline:
 
-```sh
-tightbeam operator-rule <decisionRequestId> --decision "<exact label>" --as-user <userId>
-tightbeam operator-rule <decisionRequestId> --response "<their answer>" --as-user <userId>
+```text
+/tightbeam rule <decisionRequestId> <exact label>
+/tightbeam respond <decisionRequestId> <their answer>
 ```
 
-Add `--rationale "<text>"` to carry the person's reasoning or their exact delegation.
+The only delegated route is the owner's Main session. If the owner asks for it to be
+recorded for them, relay their exact words, naming the request id, to their Main with
+`tightbeam wake --session <their Main's key> --prompt "<their words>" --as-user <userId>`;
+Main records it, quoting them. Never run `operator-rule` on an operator request yourself.
 Withdraw a request that is no longer needed only with the person's instruction:
 `tightbeam operator-withdraw <decisionRequestId> --reason "<text>"`. A ruling wakes the
 session that raised the request; do not send a second wake to repeat it.

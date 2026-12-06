@@ -54,6 +54,7 @@ defmodule Tightbeam.Wire.Socket do
   @behaviour WebSock
 
   alias Tightbeam.{ConnRegistry, DB, Devices, Dispatch, ErrorDiagnostic, Org, Projection}
+  alias Tightbeam.UserCommands
   alias Tightbeam.Wire.{OperatorSession, Payloads}
 
   @typedoc "Socket state; `conn_ref` is nil until authed."
@@ -61,6 +62,8 @@ defmodule Tightbeam.Wire.Socket do
           conn_ref: reference() | nil,
           user_id: String.t() | nil,
           device_id: String.t() | nil,
+          auth_class: String.t() | nil,
+          device_token: String.t() | nil,
           is_admin: boolean(),
           selected_session_key: String.t() | nil,
           phase: :unauthed | :replaying | :live,
@@ -74,6 +77,10 @@ defmodule Tightbeam.Wire.Socket do
             registry_monitor: nil,
             user_id: nil,
             device_id: nil,
+            # Core fix (A): "device" for a device-token connection, "org" for an
+            # operator connection on the organization credential.
+            auth_class: nil,
+            device_token: nil,
             is_admin: false,
             selected_session_key: nil,
             phase: :unauthed,
@@ -90,6 +97,16 @@ defmodule Tightbeam.Wire.Socket do
 
   @impl true
   def handle_in({data, opcode: :text}, state) do
+    cond do
+      device_revoked?(state) -> stop_device_revoked(state)
+      true -> handle_text(data, state)
+    end
+  end
+
+  def handle_in({_data, opcode: :binary}, state),
+    do: push(Payloads.wire_error("invalid_message"), state)
+
+  defp handle_text(data, state) do
     case JSON.decode(data) do
       {:ok, msg} when is_map(msg) ->
         route(msg, state)
@@ -104,8 +121,29 @@ defmodule Tightbeam.Wire.Socket do
     end
   end
 
-  def handle_in({_data, opcode: :binary}, state),
-    do: push(Payloads.wire_error("invalid_message"), state)
+  # Core fix (A) C7: a device connection stops being accepted once its device is
+  # revoked or denied (its token no longer resolves to this device). Checked
+  # before every inbound frame and on every keepalive tick, so no user command
+  # rides a revoked device's open socket.
+  defp device_revoked?(%{auth_class: "device", device_token: token, device_id: id} = state)
+       when is_binary(token) do
+    not match?(%{device_id: ^id}, Devices.by_token(db(state), token))
+  end
+
+  defp device_revoked?(_state), do: false
+
+  # The proof of the device token this connection authenticated with (review B1).
+  defp device_proof(%{auth_class: "device", device_token: token}) when is_binary(token),
+    do: Tightbeam.GrantAuth.proof(token)
+
+  defp device_proof(_state), do: nil
+
+  defp stop_device_revoked(state) do
+    stop_with(
+      Payloads.wire_error("token_revoked", "this device's credential was revoked or denied"),
+      state
+    )
+  end
 
   @impl true
   def handle_info(msg, state) do
@@ -162,11 +200,16 @@ defmodule Tightbeam.Wire.Socket do
         stop_with(Payloads.wire_error("session_replaced"), state)
 
       {:ping, token} ->
-        if token == state.deps[:ping_token] do
-          state = schedule_ping(state)
-          {:push, {:ping, ""}, state}
-        else
-          {:ok, state}
+        cond do
+          token != state.deps[:ping_token] ->
+            {:ok, state}
+
+          device_revoked?(state) ->
+            stop_device_revoked(state)
+
+          true ->
+            state = schedule_ping(state)
+            {:push, {:ping, ""}, state}
         end
 
       {:pong_deadline, token} ->
@@ -230,38 +273,50 @@ defmodule Tightbeam.Wire.Socket do
   defp pair(msg, state) do
     device_id = string(msg["deviceId"])
 
-    cond do
-      not ConnRegistry.within_rate_limit(
-        conn_registry(state),
-        device_id,
-        :pair,
-        pair_limit(state),
-        60_000
-      ) ->
-        stop_with(Payloads.wire_error("rate_limited"), state)
+    if msg["protocolVersion"] != 1 do
+      stop_with(Payloads.wire_error("invalid_message", "protocolVersion must be 1"), state)
+    else
+      info = if is_map(msg["deviceInfo"]), do: msg["deviceInfo"], else: %{}
 
-      msg["protocolVersion"] != 1 ->
-        stop_with(Payloads.wire_error("invalid_message", "protocolVersion must be 1"), state)
+      # Stage 1 S2.2: the per-device limit is charged inside admission, after the
+      # shape and nothing-outstanding checks, so requests refused there never spend
+      # this device id's pairing budget.
+      device_rate = fn ->
+        ConnRegistry.within_rate_limit(
+          conn_registry(state),
+          device_id,
+          :pair,
+          pair_limit(state),
+          60_000
+        )
+      end
 
-      true ->
-        info = if is_map(msg["deviceInfo"]), do: msg["deviceInfo"], else: %{}
-
-        result =
-          Devices.pair(db(state), %{
+      result =
+        Devices.pair(
+          db(state),
+          %{
             device_id: device_id,
             claimed_name: string(msg["claimedName"] || "device"),
             platform: info["platform"],
             model: info["model"]
-          })
+          },
+          admission: Map.get(state.deps, :pairing_admission, Tightbeam.PairingAdmission),
+          device_rate: device_rate
+        )
 
-        payload =
-          case result do
-            {:paired, device} -> Payloads.pair_result({:ok, device.token, device.user_id})
-            {:pending, _device} -> Payloads.pair_result({:error, "pair_pending"})
-            :denied -> Payloads.pair_result({:error, "pair_denied"})
-          end
+      # Stage 1 S2.2: a token only for a valid one-time code; S2.3 confirms its
+      # delivery by the device's first sign-in, not by this send.
+      payload =
+        case result do
+          {:paired, device} ->
+            Tightbeam.DeliveryDeadlines.poke_if_running()
+            Payloads.pair_result({:ok, device.token, device.user_id})
 
-        stop_with(payload, state)
+          {:refused, reason, message} ->
+            Payloads.pair_result({:error, reason, message})
+        end
+
+      stop_with(payload, state)
     end
   end
 
@@ -300,6 +355,7 @@ defmodule Tightbeam.Wire.Socket do
         state
         | user_id: user.user_id,
           device_id: device_id,
+          auth_class: "org",
           is_admin: user.is_admin,
           selected_session_key: session.session_key,
           subscriptions: subscriptions,
@@ -331,7 +387,12 @@ defmodule Tightbeam.Wire.Socket do
         stop_with(Payloads.auth_result_failure(reason), state)
 
       device ->
-        auth_success(msg, device, state)
+        # Stage 1 S2.3: the first sign-in confirms delivery; past its deadline an
+        # undelivered token is cleared instead.
+        case Tightbeam.DeviceLifecycle.sign_in(db(state), token) do
+          :ok -> auth_success(msg, device, %{state | auth_class: "device", device_token: token})
+          :expired -> stop_with(Payloads.auth_result_failure("token_revoked"), state)
+        end
     end
   end
 
@@ -504,10 +565,16 @@ defmodule Tightbeam.Wire.Socket do
       is_nil(session) or (session.owner_user_id != state.user_id and not state.is_admin) ->
         push(Payloads.wire_error("not_found", nil, id), state)
 
+      UserCommands.command?(content) ->
+        user_command(id, content, session_key, state)
+
       true ->
         call = %{
           verb: "post",
           origin: "user:#{state.user_id}",
+          auth_class: state.auth_class,
+          auth_device_id: if(state.auth_class == "device", do: state.device_id),
+          auth_proof: device_proof(state),
           session_key: session_key,
           params: %{
             content: content,
@@ -551,6 +618,69 @@ defmodule Tightbeam.Wire.Socket do
             )
         end
     end
+  end
+
+  # Core fix (A) C9-C11. A user command is executed only on a device-authenticated
+  # connection; it is never posted, so no model sees it and no turn is queued. On
+  # any other connection it is refused, not executed and not delivered.
+  defp user_command(id, content, session_key, %{auth_class: "device"} = state) do
+    input = %{
+      session_key: session_key,
+      user_id: state.user_id,
+      device_id: state.device_id,
+      client_message_id: id
+    }
+
+    case UserCommands.record(db(state), input, content) do
+      {:recorded, command} ->
+        {outcome, ephemeral} =
+          content
+          |> UserCommands.parse()
+          |> UserCommands.execute(%{
+            db: db(state),
+            handlers: state.deps.handlers,
+            user_id: state.user_id,
+            device_id: state.device_id,
+            auth_proof: device_proof(state)
+          })
+
+        result = UserCommands.record_outcome(db(state), session_key, outcome)
+
+        # Stage 1 W7: a pairing code or recovery secret travels only in this batch, on
+        # this socket, after the persisted outcome; it is never recorded.
+        ephemeral_frames =
+          if ephemeral,
+            do: [UserCommands.ephemeral_frame(ephemeral, session_key, id)],
+            else: []
+
+        push_many(
+          [
+            Payloads.ack(id),
+            Payloads.server_message(command),
+            Payloads.server_message(result)
+          ] ++ ephemeral_frames,
+          state
+        )
+
+      # A client retry of the same command is acknowledged and not run again.
+      {:duplicate, _command} ->
+        push(Payloads.ack(id), state)
+
+      {:conflict, _command} ->
+        push(
+          Payloads.wire_error(
+            "invalid_message",
+            "clientMessageId reused with different content",
+            id
+          ),
+          state
+        )
+    end
+  end
+
+  defp user_command(id, _content, _session_key, state) do
+    refusal = UserCommands.unauthenticated_refusal()
+    push(Payloads.wire_error(refusal.code, refusal.message, id), state)
   end
 
   # A handler error keeps its own code, message and diagnostic. Every dispatch

@@ -1,36 +1,24 @@
 defmodule Tightbeam.DevicesTest do
   use Tightbeam.TestCase, async: false
 
-  alias Tightbeam.{DB, Devices, Schema}
+  alias Tightbeam.{DB, Devices, PairingAdmission, Schema, TestDevices}
 
   setup do
     name = :"db_#{System.unique_integer([:positive])}"
     start_supervised!({DB, path: ":memory:", name: name})
     :ok = Schema.ensure_all(name)
-    %{db: name}
+    admission = :"admission_#{System.unique_integer([:positive])}"
+    start_supervised!({PairingAdmission, name: admission})
+    %{db: name, admission: admission}
   end
 
-  defp pair(db, device_id, claimed_name) do
-    Devices.pair(db, %{
-      device_id: device_id,
-      claimed_name: claimed_name,
-      platform: nil,
-      model: nil
-    })
-  end
+  defp admin_device(db), do: TestDevices.paired!(db, "george", admin: true, device_id: "iphone")
 
-  test "first user bootstraps as admin and re-pair rotates the token", %{db: db} do
-    assert {:paired, first} = pair(db, "dev-1", "Flynn iPhone")
-    assert first.user_id == "flynn-iphone"
-    assert first.is_admin
-    assert first.status == "allowlisted"
-    assert first.token =~ ~r/^tbt_[A-Za-z0-9_-]{32}$/
-    assert Devices.user(db, "flynn-iphone").is_admin
-
-    assert {:paired, second} = pair(db, "dev-1", "Flynn iPhone")
-    refute second.token == first.token
-    assert Devices.by_token(db, first.token) == nil
-    assert Devices.by_token(db, second.token).device_id == "dev-1"
+  defp rows(db) do
+    for table <- ~w(users devices device_versions) do
+      {:ok, rows} = DB.query(db, "SELECT * FROM #{table} ORDER BY 1")
+      {table, rows}
+    end
   end
 
   test "the shared cold-start rule makes a directly added first user admin", %{db: db} do
@@ -40,44 +28,46 @@ defmodule Tightbeam.DevicesTest do
     assert %{user_id: "guest", is_admin: false} = Devices.add_user(db, "guest", false)
   end
 
-  test "pending and denied flows preserve the approval queue", %{db: db} do
-    assert {:paired, _} = pair(db, "admin", "Admin")
-    assert {:pending, pending} = pair(db, "dev-2", "Guest")
-    assert pending.token == nil
-    assert Enum.map(Devices.list_pending(db), & &1.device_id) == ["dev-2"]
+  # Stage 1: the freeze, its hatch and pending approval (core A K4a/K7/K8) are gone;
+  # pairing is one-time-code only (covered in device_lifecycle_test.exs). This smoke
+  # test keeps the old "approve overrides the claimed user, admin through the join"
+  # subject: the code's target user wins over the claimed name.
+  test "an uncoded pair creates nothing; a coded one pairs to the code's user", ctx do
+    admin = admin_device(ctx.db)
+    before = rows(ctx.db)
 
-    assert :ok = Devices.deny(db, "dev-2")
-    assert :denied = pair(db, "dev-2", "Guest")
-    assert Devices.by_id(db, "dev-2").status == "denied"
-    assert Devices.list_pending(db) == []
-  end
+    assert {:refused, "pairing_code_required", _message} =
+             Devices.pair(
+               ctx.db,
+               %{device_id: "dev-2", claimed_name: "Typo Name", platform: "ios", model: "iPhone"},
+               admission: ctx.admission
+             )
 
-  test "approve can override the claimed user and derives admin through the join", %{db: db} do
-    assert {:paired, _} = pair(db, "dev-1", "Admin")
-    assert {:pending, _} = pair(db, "dev-2", "Typo Name")
+    assert rows(ctx.db) == before
 
-    approved = Devices.approve(db, "dev-2", "admin")
-    assert approved.user_id == "admin"
-    assert approved.is_admin
-    assert approved.status == "allowlisted"
-    assert Devices.by_token(db, approved.token).is_admin
-    assert Devices.user_count(db) == 1
+    {code, %{user_id: "george"}} = TestDevices.issue_code!(ctx.db, admin)
+
+    assert {:paired, %{device_id: "dev-2", user_id: "george", token: "tbt_" <> _ = token}} =
+             TestDevices.coded_pair(ctx.db, "dev-2", "Typo Name", code, ctx.admission)
+
+    assert %{device_id: "dev-2", user_id: "george", is_admin: true} =
+             Devices.by_token(ctx.db, token)
   end
 
   test "revoke clears token while by_id remains allowlisted", %{db: db} do
-    assert {:paired, device} = pair(db, "dev-1", "Admin")
-    assert :ok = Devices.revoke(db, "dev-1")
+    device = admin_device(db)
+    assert :ok = Devices.revoke(db, device.device_id)
     assert Devices.by_token(db, device.token) == nil
-    assert %{status: "allowlisted", token: nil} = Devices.by_id(db, "dev-1")
+    assert %{status: "allowlisted", token: nil} = Devices.by_id(db, device.device_id)
   end
 
   test "admin follows the user and unknown mutations raise", %{db: db} do
-    assert {:paired, _} = pair(db, "phone-1", "Flynn")
-    assert {:pending, _} = pair(db, "phone-2", "Flynn")
-    assert Devices.approve(db, "phone-2").is_admin
+    phone = TestDevices.paired!(db, "flynn", device_id: "phone-1")
+    tablet = TestDevices.paired!(db, "flynn", device_id: "phone-2")
+    assert Devices.by_id(db, tablet.device_id).is_admin
 
     refute Devices.set_user_admin(db, "flynn", false).is_admin
-    refute Devices.by_id(db, "phone-1").is_admin
+    refute Devices.by_id(db, phone.device_id).is_admin
 
     assert_raise ArgumentError, "unknown device: missing", fn -> Devices.revoke(db, "missing") end
 

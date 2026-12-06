@@ -173,10 +173,15 @@ defmodule Tightbeam.D1ReadRouteTest do
     :ok = Schema.ensure_all(db)
 
     {:paired, admin} =
-      Devices.pair(db, %{device_id: "d1-admin", claimed_name: "admin", platform: nil, model: nil})
+      Tightbeam.TestDevices.pair(db, %{
+        device_id: "d1-admin",
+        claimed_name: "admin",
+        platform: nil,
+        model: nil
+      })
 
     {:pending, _} =
-      Devices.pair(db, %{
+      Tightbeam.TestDevices.pair(db, %{
         device_id: "d1-operator",
         claimed_name: "operator",
         platform: nil,
@@ -733,7 +738,8 @@ defmodule Tightbeam.D1ReadRouteTest do
                  cli_bin: "/tmp/tightbeam",
                  adapter_bin_dir: "/tmp/adapters"
                },
-               call
+               # Core fix (A): register-host runs only from an admin's paired device.
+               Tightbeam.TestDevices.device_call(ctx.admin, call)
              )
 
     _barrier = Hub.sequence(Hub, self())

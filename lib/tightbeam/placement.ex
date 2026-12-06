@@ -796,33 +796,38 @@ defmodule Tightbeam.Placement do
     end
   end
 
-  @doc """
-  Record (or update) a host in the instance registry — the DUMB half of
-  assimilation: the CLI ceremony prepares the machine; this writes the fact.
-  Admin gating happens in the verb handler, not here. Returns the stored
-  config.
-  """
-  @spec register_host(DB.server(), String.t(), host_config()) :: {:ok, host_config()}
-  def register_host(db \\ DB, name, config) do
-    entry = %{
-      ssh: Map.fetch!(config, :ssh),
-      base_dir: Map.fetch!(config, :base_dir),
-      cli_bin: Map.get(config, :cli_bin),
-      adapter_bin_dir: Map.get(config, :adapter_bin_dir)
-    }
+  # Core fix (A), review B1: the ungated writer exists only in test builds.
+  if Application.compile_env(:tightbeam, :test_fixtures, false) do
+    @doc """
+    Record (or update) a host in the instance registry — the DUMB half of
+    assimilation: the CLI ceremony prepares the machine; this writes the fact.
+    Admin gating happens in the verb handler, not here. Returns the stored
+    config.
+    """
+    @spec register_host(DB.server(), String.t(), host_config()) :: {:ok, host_config()}
+    def register_host(db \\ DB, name, config) do
+      entry = %{
+        ssh: Map.fetch!(config, :ssh),
+        base_dir: Map.fetch!(config, :base_dir),
+        cli_bin: Map.get(config, :cli_bin),
+        adapter_bin_dir: Map.get(config, :adapter_bin_dir)
+      }
 
-    # One row upsert, inside the DB owner's transaction. There is nothing to read
-    # first, so there is no window to lose a concurrent registration in.
-    {:ok, :ok} =
-      DB.transaction(db, fn txn ->
-        upsert_host_in_txn(txn, name, entry)
-        :ok
-      end)
+      # One row upsert, inside the DB owner's transaction. There is nothing to read
+      # first, so there is no window to lose a concurrent registration in.
+      {:ok, :ok} =
+        DB.transaction(db, fn txn ->
+          upsert_host_in_txn(txn, name, entry)
+          :ok
+        end)
 
-    {:ok, entry}
+      {:ok, entry}
+    end
   end
 
   @doc false
+  # Registers only for an admin-paired device (core-v8 C2); any other caller gets
+  # `{:refused, refusal}` and nothing is written.
   def register_host_with_firehose(db, name, config, call) do
     entry = %{
       ssh: Map.fetch!(config, :ssh),
@@ -833,41 +838,52 @@ defmodule Tightbeam.Placement do
 
     {:ok, result} =
       DB.transaction(db, fn txn ->
-        new_host? = DB.Txn.q(txn, "SELECT 1 FROM hosts WHERE name = ?1", [name]) == []
-
-        needs_projection? =
-          new_host? or AdminProjection.version(txn, "hosts", name) == nil
-
-        upsert_host_in_txn(txn, name, entry)
-        Tightbeam.Firehose.Publisher.maybe_observed_accepted_in_txn(txn, call)
-
-        projection =
-          if needs_projection? do
-            AdminProjection.allocate_in_txn(
-              txn,
-              "hosts",
-              name,
-              System.system_time(:millisecond)
-            )
-
-            item = StateResources.query_host(txn, name)
-
-            Tightbeam.Firehose.Publisher.committed_in_txn(
-              txn,
-              "host.registered",
-              item,
-              %{"host" => name}
-            )
-
-            item
-          else
-            StateResources.query_host(txn, name)
-          end
-
-        %{entry: entry, projection: projection, changed: new_host?}
+        case Tightbeam.GrantAuth.authorize_in_txn(txn, call) do
+          :ok -> register_in_txn(txn, name, entry, call)
+          refusal -> {:refused, refusal}
+        end
       end)
 
-    {:ok, result}
+    case result do
+      {:refused, refusal} -> {:refused, refusal}
+      registration -> {:ok, registration}
+    end
+  end
+
+  # C2: the admin-paired-device check above shares this transaction.
+  defp register_in_txn(txn, name, entry, call) do
+    new_host? = DB.Txn.q(txn, "SELECT 1 FROM hosts WHERE name = ?1", [name]) == []
+
+    needs_projection? =
+      new_host? or AdminProjection.version(txn, "hosts", name) == nil
+
+    upsert_host_in_txn(txn, name, entry)
+    Tightbeam.Firehose.Publisher.maybe_observed_accepted_in_txn(txn, call)
+
+    projection =
+      if needs_projection? do
+        AdminProjection.allocate_in_txn(
+          txn,
+          "hosts",
+          name,
+          System.system_time(:millisecond)
+        )
+
+        item = StateResources.query_host(txn, name)
+
+        Tightbeam.Firehose.Publisher.committed_in_txn(
+          txn,
+          "host.registered",
+          item,
+          %{"host" => name}
+        )
+
+        item
+      else
+        StateResources.query_host(txn, name)
+      end
+
+    %{entry: entry, projection: projection, changed: new_host?}
   end
 
   @doc """

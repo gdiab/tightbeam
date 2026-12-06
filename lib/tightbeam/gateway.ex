@@ -73,6 +73,7 @@ defmodule Tightbeam.Gateway do
     Assignments,
     ConditionFacts,
     FactProducers,
+    GrantAuth,
     CriticalLeases,
     Placement,
     DB,
@@ -204,6 +205,10 @@ defmodule Tightbeam.Gateway do
     load_law!(config)
     :ok = AdminProjection.bootstrap_served(db, config.base_dir)
     :ok = TerminalCredentialFailure.reconcile_all(db)
+    # Stage 1 S0.2, S1.3, S1.5 (6): an old unfreeze file is ignored and reported, and
+    # recoveries or root-shell actions recorded while stopped are alerted once.
+    :ok = Tightbeam.DeviceLifecycle.observe_at_boot(db, Tightbeam.PairingFreeze.path())
+    _ = Tightbeam.DeviceLifecycle.expire_due(db)
 
     :ok = Assignments.audit_review_item_conflicts(db)
 
@@ -402,6 +407,8 @@ defmodule Tightbeam.Gateway do
          if(Application.get_env(:tightbeam, :coordinator_hold_decisions_enabled, true),
            do: {Tightbeam.CoordinatorHoldDecisions, db: db}
          ),
+         {Tightbeam.PairingAdmission, name: Tightbeam.PairingAdmission},
+         {Tightbeam.DeliveryDeadlines, db: db},
          {Tightbeam.Spinup.Flight, name: Tightbeam.Spinup.Flight},
          {DynamicSupervisor, strategy: :one_for_one, name: Tightbeam.AdapterSupervisor},
          {Tightbeam.RunningModel, db: db, name: Tightbeam.RunningModel},
@@ -1299,23 +1306,32 @@ defmodule Tightbeam.Gateway do
           request -> %{decision_request: request}
         end
       end,
-      {"approve-device", ["device.approved"]} =>
-        admin_call_handler(db, fn call ->
-          p = call.params
-          d = Devices.approve_with_firehose(db, p.device_id, p[:user_id], call)
-          %{approved: %{device_id: d.device_id, user_id: d.user_id, is_admin: d.is_admin}}
+      # Stage 1 S2.1: approval issues a one-time pairing code for the target user (the
+      # device's own by default). The code reaches only the requesting connection.
+      {"approve-device", []} =>
+        protected_handler(db, fn call ->
+          Tightbeam.DeviceLifecycle.issue_code(db, call, call.params[:user_id])
         end),
+      # Stage 1 S1.1: a new recovery secret for the device's own user.
+      {"recovery-enroll", []} =>
+        protected_handler(db, fn call -> Tightbeam.DeviceLifecycle.enroll(db, call) end),
       {"deny-device", ["device.denied"]} =>
-        admin_call_handler(db, fn call ->
+        protected_handler(db, fn call ->
           p = call.params
-          Devices.deny_with_firehose(db, p.device_id, call)
-          %{denied: p.device_id}
+
+          case Devices.deny_with_firehose(db, p.device_id, call) do
+            :ok -> %{denied: p.device_id}
+            refusal -> refusal
+          end
         end),
       {"revoke-device", ["device.revoked"]} =>
-        admin_call_handler(db, fn call ->
+        protected_handler(db, fn call ->
           p = call.params
-          Devices.revoke_with_firehose(db, p.device_id, call)
-          %{revoked: p.device_id}
+
+          case Devices.revoke_with_firehose(db, p.device_id, call) do
+            :ok -> %{revoked: p.device_id}
+            refusal -> refusal
+          end
         end),
       {"host-env-set", ["host_env.updated"]} =>
         admin_call_handler(db, fn call ->
@@ -1534,47 +1550,29 @@ defmodule Tightbeam.Gateway do
           end
         end),
       {"register-host", ["host.registered"]} =>
-        admin_call_handler(db, fn call ->
+        protected_handler(db, fn call ->
           p = call.params
           # The dumb half of assimilation (spec §Placement): the CLI ceremony
           # prepared the machine; this records the fact. The topology is the
-          # operator's to declare.
+          # operator's to declare: only an admin-paired device registers a host,
+          # and any other caller is refused before a row, proposal or push.
           previous_entry = Placement.hosts(config.base_dir, db)[p.name]
 
-          {:ok, registration} =
-            Placement.register_host_with_firehose(
-              db,
-              p.name,
-              %{
-                ssh: p[:ssh] || p.name,
-                base_dir: Map.fetch!(p, :base_dir),
-                cli_bin: p[:cli_bin],
-                adapter_bin_dir: p[:adapter_bin_dir]
-              },
-              call
-            )
-
-          entry = registration.entry
-
-          :ok = start_credential_child(config, db, p.name, previous_entry, entry)
-
-          # The operator who just assimilated this machine will run `onboard` ON
-          # it, and that shell has no session token. Provisioning is the gateway's
-          # because only the gateway knows its advertised url and the org token.
-          case Placement.provision_endpoint(
-                 config.base_dir,
-                 p.name,
-                 entry,
-                 provision_opts(config)
-               ) do
-            :ok ->
-              %{
-                host: StateResources.host(registration.projection),
-                changed: registration.changed
-              }
-
-            {:error, reason} ->
-              %{code: to_string(reason), message: endpoint_failure_message(reason, p.name)}
+          with {:ok, registration} <-
+                 Placement.register_host_with_firehose(
+                   db,
+                   p.name,
+                   %{
+                     ssh: p[:ssh] || p.name,
+                     base_dir: Map.fetch!(p, :base_dir),
+                     cli_bin: p[:cli_bin],
+                     adapter_bin_dir: p[:adapter_bin_dir]
+                   },
+                   call
+                 ) do
+            register_host_effects(config, db, p, previous_entry, registration)
+          else
+            {:refused, refusal} -> refusal
           end
         end),
       {"update-clients", []} =>
@@ -1633,7 +1631,7 @@ defmodule Tightbeam.Gateway do
         end),
       {"onboard", []} => admin_call_handler(db, fn call -> onboard_result(config, call) end),
       {"promote-user", ["user.promoted", "user.demoted"]} =>
-        admin_call_handler(db, fn call ->
+        protected_handler(db, fn call ->
           p = call.params
 
           result =
@@ -1642,7 +1640,7 @@ defmodule Tightbeam.Gateway do
           %{user: StateResources.user(result.user), changed: result.changed}
         end),
       {"add-user", ["user.added"]} =>
-        admin_call_handler(db, fn call ->
+        protected_handler(db, fn call ->
           p = call.params
 
           case Devices.add_user_with_firehose(db, p.user_id, Map.get(p, :is_admin, false), call) do
@@ -1953,7 +1951,9 @@ defmodule Tightbeam.Gateway do
     |> compile_handler_specs!()
   end
 
-  @direct_state_classes ~w(message.created transition.recorded tool_call.started tool_call.ended wake.fired turn.started turn.ended artifact.archived artifact.released decision_request.consumed decision_request.superseded decision_request.updated)
+  # `device.approved` is emitted by coded pairing's redemption (stage 1 S2.2), not by a
+  # handler: `approve-device` only issues the code.
+  @direct_state_classes ~w(message.created transition.recorded tool_call.started tool_call.ended wake.fired turn.started turn.ended artifact.archived artifact.released decision_request.consumed decision_request.superseded decision_request.updated device.approved)
 
   @doc false
   @spec compile_handler_specs!(map()) ::
@@ -8388,6 +8388,43 @@ defmodule Tightbeam.Gateway do
       if admin_caller?(db, call),
         do: fun.(call.params),
         else: %{code: "forbidden", message: "admin required"}
+    end
+  end
+
+  # Core fix (A) C2: a protected act runs only for an admin-paired device. This
+  # refuses every other caller before the act; each act repeats the check inside
+  # its own transaction, so the check and the act are one transaction.
+  defp register_host_effects(config, db, p, previous_entry, registration) do
+    entry = registration.entry
+
+    :ok = start_credential_child(config, db, p.name, previous_entry, entry)
+
+    # The operator who just assimilated this machine will run `onboard` ON
+    # it, and that shell has no session token. Provisioning is the gateway's
+    # because only the gateway knows its advertised url and the org token.
+    case Placement.provision_endpoint(
+           config.base_dir,
+           p.name,
+           entry,
+           provision_opts(config)
+         ) do
+      :ok ->
+        %{
+          host: StateResources.host(registration.projection),
+          changed: registration.changed
+        }
+
+      {:error, reason} ->
+        %{code: to_string(reason), message: endpoint_failure_message(reason, p.name)}
+    end
+  end
+
+  defp protected_handler(db, fun) do
+    fn call ->
+      case GrantAuth.authorize(db, call) do
+        :ok -> fun.(call)
+        refusal -> refusal
+      end
     end
   end
 

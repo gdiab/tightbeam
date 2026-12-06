@@ -24,6 +24,35 @@ defmodule Tightbeam.PrivSkillsTest do
     end
   end
 
+  # Stage 1 P11 / S3: the operating manual tells agents never to run or ask another
+  # agent to run the recovery and pairing acts, nor to enter a code or secret.
+  test "the operating manual keeps recovery and pairing acts with George" do
+    manual =
+      Application.app_dir(:tightbeam, "priv/skills/tightbeam-operating-manual/SKILL.md")
+      |> File.read!()
+      |> String.replace(~r/\s+/, " ")
+
+    for act <- [
+          "`tightbeam recover-admin`",
+          "every `tightbeam root-admin` form",
+          "`recovery-enroll` are George's alone",
+          "`approve-device`, `deny-device`"
+        ] do
+      assert manual =~ act
+    end
+
+    assert manual =~
+             "`register-host` and `recovery-enroll` are George's alone, sent as " <>
+               "`/tightbeam …` commands from his paired device in Clawline or Chat"
+
+    assert manual =~ "Never run any of them, never ask another agent to"
+    assert manual =~ "Never enter a pairing code or recovery secret anywhere"
+
+    # The only allowed part: prepare the step and relay it to George.
+    assert manual =~
+             "prepare the exact command or step and give it to George, saying the step is his"
+  end
+
   test "neutral guidance skills use substrate-neutral role examples" do
     authoring =
       Application.app_dir(:tightbeam, "priv/skills/tightbeam-guidance-authoring/SKILL.md")

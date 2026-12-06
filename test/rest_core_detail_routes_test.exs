@@ -132,7 +132,7 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
     :ok = Schema.ensure_all(db)
 
     {:paired, admin_device} =
-      Devices.pair(db, %{
+      Tightbeam.TestDevices.pair(db, %{
         device_id: "core-admin-device",
         claimed_name: "Flynn",
         platform: nil,
@@ -2687,7 +2687,7 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
     Devices.add_user(ctx.db, "alice", false)
 
     {:pending, _device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "alice-device",
         claimed_name: "Alice",
         platform: nil,
@@ -5263,7 +5263,7 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
     Devices.add_user(ctx.db, "outsider", false)
 
     {:pending, _device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "outsider-device",
         claimed_name: "Outsider",
         platform: nil,
@@ -5488,15 +5488,27 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
       })
 
     {:pending, _device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "raw-a6-device",
         claimed_name: "Raw A6 device",
         platform: "test",
         model: "fixture"
       })
 
-    device_call = firehose_call("approve-device", nil, %{device_id: "raw-a6-device"})
-    device = Devices.approve_with_firehose(ctx.db, "raw-a6-device", "flynn", device_call)
+    # Stage 1: approval is one-time-code pairing. The admin's paired device issues a
+    # code for flynn and the pending device redeems it; that redemption commits the
+    # device.approved frame (it also sets platform/model to the pairing request's).
+    {code, _record} = Tightbeam.TestDevices.issue_code!(ctx.db, ctx.admin_device, "flynn")
+    admission = :"raw_a6_admission_#{System.unique_integer([:positive])}"
+
+    start_supervised!(%{
+      id: admission,
+      start: {Tightbeam.PairingAdmission, :start_link, [[name: admission]]}
+    })
+
+    {:paired, device} =
+      Tightbeam.TestDevices.coded_pair(ctx.db, "raw-a6-device", "Raw A6 device", code, admission)
+
     {device_raw, ws} = receive_raw_change(ws, "device.approved")
 
     device_frame =

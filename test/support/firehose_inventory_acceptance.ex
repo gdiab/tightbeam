@@ -166,37 +166,56 @@ defmodule Tightbeam.FirehoseInventoryAcceptance do
         )
       end)
 
+    # Stage 1: approval is one-time-code pairing. The fixture user's paired admin
+    # device issues a code and the pending device redeems it; the redemption commits
+    # device.approved. deny and revoke are unchanged.
+    admission = :"a4_pairing_admission_#{System.unique_integer([:positive])}"
+
+    {:ok, _admission} =
+      Supervisor.start_child(fixture.supervisor, %{
+        id: admission,
+        start: {Tightbeam.PairingAdmission, :start_link, [[name: admission]]}
+      })
+
     notices =
       Enum.reduce(
         [
-          {"device.approved", "approve-device", "a4-approved", &Devices.approve_with_firehose/4},
-          {"device.denied", "deny-device", "a4-denied", &Devices.deny_with_firehose/3},
-          {"device.revoked", "revoke-device", "a4-revoked", &Devices.revoke_with_firehose/3}
+          {"device.approved", "a4-approved",
+           fn device_id ->
+             {code, _record} =
+               Tightbeam.TestDevices.issue_code!(fixture.db, fixture.device, fixture.user_id)
+
+             {:paired, _} =
+               Tightbeam.TestDevices.coded_pair(fixture.db, device_id, device_id, code, admission)
+           end},
+          {"device.denied", "a4-denied",
+           fn device_id ->
+             Devices.deny_with_firehose(
+               fixture.db,
+               device_id,
+               call.("deny-device", %{device_id: device_id})
+             )
+           end},
+          {"device.revoked", "a4-revoked",
+           fn device_id ->
+             Devices.revoke_with_firehose(
+               fixture.db,
+               device_id,
+               call.("revoke-device", %{device_id: device_id})
+             )
+           end}
         ],
         notices,
-        fn {class, verb, device_id, mutation}, notices ->
+        fn {class, device_id, mutation}, notices ->
           assert {:pending, _device} =
-                   Devices.pair(fixture.db, %{
+                   Tightbeam.TestDevices.pair(fixture.db, %{
                      device_id: device_id,
                      claimed_name: device_id,
                      platform: nil,
                      model: nil
                    })
 
-          capture_classes(fixture, notices, [class], fn ->
-            case class do
-              "device.approved" ->
-                mutation.(
-                  fixture.db,
-                  device_id,
-                  fixture.user_id,
-                  call.("approve-device", %{device_id: device_id})
-                )
-
-              _ ->
-                mutation.(fixture.db, device_id, call.(verb, %{device_id: device_id}))
-            end
-          end)
+          capture_classes(fixture, notices, [class], fn -> mutation.(device_id) end)
         end
       )
 
@@ -913,9 +932,15 @@ defmodule Tightbeam.FirehoseInventoryAcceptance do
     }
   end
 
+  # Core fix (A): production acts come from the fixture user's paired admin device.
   defp production_call(fixture, verb, params) do
     firehose_call(fixture, verb, params)
     |> Map.put(:firehose_hub, fixture.hub)
+    |> Map.merge(%{
+      auth_class: "device",
+      auth_device_id: fixture.device.device_id,
+      auth_proof: Tightbeam.GrantAuth.proof(fixture.device.token)
+    })
   end
 
   defp capture_classes(fixture, notices, classes, mutation) do

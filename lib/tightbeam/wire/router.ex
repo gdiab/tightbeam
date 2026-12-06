@@ -80,7 +80,7 @@ defmodule Tightbeam.Wire.Router do
 
   @read_marker_verbs ~w(read-marker-set read-marker-clear)
   @people_verbs ~w(people-send people-update people-reply people-withdraw people-status people-collect people-report people-event people-lookup people-wait)
-  @agent_verbs ~w(ask answer return wake condition facts-read artifact-record artifact-get artifacts memento-set mementos harklight-send harklight-read harklight-ack harklight-reply harklight-result harklight-progress harklight-revise harklight-retract harklight-settle harklight-listener-restore harklight-retry harklight-briefings-catchup harklight-follow spawn session-reparent session-po-set retire retire-withdraw critical inspect cancel settle-turn tune approve-device deny-device revoke-device promote-user add-user config register-host host-env-set host-env-list host-env-unset host-toolchain-set update-clients identity-edit identity-status identity-relearn identity-repoint learn unlearn kungfu-list kungfu-setup sentinel-enable sentinel-disable sentinel-list sentinel-events sentinel-post sentinel-subscribe sentinel-subscriptions sentinel-unsubscribe identity-apply kungfu-scaffold onboard role-create role-bind role-rm role-list assign dispatch assignment-get attest attests check-attest revoke-assignment reopen-assignment repair-assignment assignments work-item-create work-item-handoff work-item-get breathing work-item-trace work-item-list work-item-update work-item-icebox work-item-reopen work-item-close work-item-fail rule waive revoke-waiver withdraw operator-ask operator-rule operator-withdraw decision-requests decision-request transcript attend execution-map execution-map-select toplines topline topline-create topline-update topline-close topline-reopen topline-link-work topline-unlink-work topline-concern-create topline-concern-link-work topline-concern-unlink-work topline-work-leave-unlinked topline-placement-list harness-processes harness-process-settle)
+  @agent_verbs ~w(ask answer return wake condition facts-read artifact-record artifact-get artifacts memento-set mementos harklight-send harklight-read harklight-ack harklight-reply harklight-result harklight-progress harklight-revise harklight-retract harklight-settle harklight-listener-restore harklight-retry harklight-briefings-catchup harklight-follow spawn session-reparent session-po-set retire retire-withdraw critical inspect cancel settle-turn tune approve-device deny-device revoke-device promote-user add-user recovery-enroll config register-host host-env-set host-env-list host-env-unset host-toolchain-set update-clients identity-edit identity-status identity-relearn identity-repoint learn unlearn kungfu-list kungfu-setup sentinel-enable sentinel-disable sentinel-list sentinel-events sentinel-post sentinel-subscribe sentinel-subscriptions sentinel-unsubscribe identity-apply kungfu-scaffold onboard role-create role-bind role-rm role-list assign dispatch assignment-get attest attests check-attest revoke-assignment reopen-assignment repair-assignment assignments work-item-create work-item-handoff work-item-get breathing work-item-trace work-item-list work-item-update work-item-icebox work-item-reopen work-item-close work-item-fail rule waive revoke-waiver withdraw operator-ask operator-rule operator-withdraw decision-requests decision-request transcript attend execution-map execution-map-select toplines topline topline-create topline-update topline-close topline-reopen topline-link-work topline-unlink-work topline-concern-create topline-concern-link-work topline-concern-unlink-work topline-work-leave-unlinked topline-placement-list harness-processes harness-process-settle)
   @agent_verbs @agent_verbs ++ @people_verbs
   @agent_verbs @agent_verbs ++
                  [
@@ -371,6 +371,11 @@ defmodule Tightbeam.Wire.Router do
                 verb: verb,
                 origin: origin,
                 principal: principal,
+                # Core fix (A): the authentication class is derived here, from the
+                # credential this request carried, and never from its body.
+                auth_class: auth_class(auth),
+                auth_device_id: auth_device_id(auth),
+                auth_proof: auth_proof(auth),
                 # Retain the authenticated transport separately from the selected origin.
                 transport_session_key: authenticated_session_key(auth),
                 session_key: artifact_caller_session(verb, session_key, principal),
@@ -1021,6 +1026,9 @@ defmodule Tightbeam.Wire.Router do
             verb: verb,
             origin: "user:#{device.user_id}",
             principal: {:user, device.user_id},
+            auth_class: "device",
+            auth_device_id: device.device_id,
+            auth_proof: Tightbeam.GrantAuth.proof(device.token),
             session_key: key,
             params: params
           }
@@ -3850,13 +3858,13 @@ defmodule Tightbeam.Wire.Router do
         _ -> nil
       end
 
-    case token && Devices.by_token(db(conn), token) do
-      nil ->
-        {:error, 401, "auth_failed", nil}
-
-      device ->
-        Tightbeam.RequestContext.resolve_principal("user", device.user_id)
-        {:ok, device}
+    with device when not is_nil(device) <- token && Devices.by_token(db(conn), token),
+         # Stage 1 S2.3: a device's first authenticated use confirms delivery.
+         :ok <- Tightbeam.DeviceLifecycle.sign_in(db(conn), token) do
+      Tightbeam.RequestContext.resolve_principal("user", device.user_id)
+      {:ok, device}
+    else
+      _ -> {:error, 401, "auth_failed", nil}
     end
   end
 
@@ -3926,6 +3934,9 @@ defmodule Tightbeam.Wire.Router do
   # The Chat server signs in with the org CLI token plus `asUser` for both human
   # send and read markers; the handler still requires that `asUser` names a user.
   defp allowed_agent_verb(verb, :org) when verb in @read_marker_verbs, do: :ok
+  # Core fix (A) C12: a device token may rule its own user's operator requests on
+  # dispatch, and call nothing else beyond the read markers.
+  defp allowed_agent_verb("operator-rule", {:device, _device}), do: :ok
 
   defp allowed_agent_verb(_verb, {:device, _device}),
     do: {:error, 401, "auth_failed", nil}
@@ -3947,6 +3958,10 @@ defmodule Tightbeam.Wire.Router do
             verb: "post",
             origin: "user:#{user_id}",
             principal: {:user, user_id},
+            # Core fix (A): the authentication class comes from the credential.
+            auth_class: auth_class(auth),
+            auth_device_id: auth_device_id(auth),
+            auth_proof: auth_proof(auth),
             session_key: session_key,
             params: params,
             transport: :rest
@@ -4237,6 +4252,18 @@ defmodule Tightbeam.Wire.Router do
          "as, asUser, or asProcess required on an organization credential"}
     end
   end
+
+  defp auth_class({:device, _device}), do: "device"
+  defp auth_class({:session, _session}), do: "session"
+  defp auth_class(:org), do: "org"
+
+  defp auth_device_id({:device, device}), do: device.device_id
+  defp auth_device_id(_auth), do: nil
+
+  # The proof of the exact credential this request presented (review B1).
+  defp auth_proof({:device, device}), do: Tightbeam.GrantAuth.proof(device.token)
+  defp auth_proof({:session, session}), do: Tightbeam.GrantAuth.proof(session.cli_token)
+  defp auth_proof(:org), do: nil
 
   defp authenticated_session_key({:session, session}), do: session.session_key
   defp authenticated_session_key({:device, _device}), do: nil
@@ -4709,7 +4736,15 @@ defmodule Tightbeam.Wire.Router do
   defp error_status("people_readiness_unavailable"), do: 503
 
   defp error_status(code)
-       when code in ["not_holder", "not_authorized", "process_denied", "principal_required"],
+       when code in [
+              "not_holder",
+              "not_authorized",
+              "process_denied",
+              "principal_required",
+              "user_authentication_required",
+              "self_ruling_forbidden",
+              "delegation_rationale_required"
+            ],
        do: 403
 
   defp error_status("not_found"), do: 404
@@ -4878,6 +4913,7 @@ defmodule Tightbeam.Wire.Router do
     "revoke-device" => ~w(device_id)a,
     "deny-device" => ~w(device_id)a,
     "approve-device" => ~w(device_id user_id)a,
+    "recovery-enroll" => [],
     "assignment-get" => ~w(assignment_id fact_id)a,
     "add-user" => ~w(is_admin user_id)a,
     "answer" => ~w(answer idempotency_key reason request request_id)a,

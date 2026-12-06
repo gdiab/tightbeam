@@ -12,11 +12,24 @@ defmodule Tightbeam.Devices do
   gateway-owned; prefix `tbt_`).
   """
 
-  alias Tightbeam.{AdminProjection, DB, StateResources, TerminalCredentialFailure}
+  alias Tightbeam.{
+    AdminProjection,
+    DB,
+    GrantAuth,
+    StateResources,
+    TerminalCredentialFailure
+  }
+
   alias Tightbeam.DB.Txn
   alias Tightbeam.Firehose.Publisher
 
   @type db :: GenServer.server()
+
+  # Core fix (A), review B1: the ungated in-process writers below (`approve/3`,
+  # `deny/2`, `revoke/2`, `add_user/3`, `set_user_admin/3`) exist only in test builds,
+  # as fixtures. Production code reaches devices and users only through the gated
+  # `*_with_firehose` writers and pairing.
+  @test_fixtures Application.compile_env(:tightbeam, :test_fixtures, false)
 
   @typedoc "A device row; `is_admin` is derived from the owning user via JOIN."
   @type device :: %{
@@ -65,80 +78,16 @@ defmodule Tightbeam.Devices do
   end
 
   @doc """
-  Pair a device. Semantics (devices.ts `pair`) — all in ONE transaction:
-  - Known denied device → :denied. Known pending → {:pending, device}.
-  - Known allowlisted → rotate its token, {:paired, device}.
-  - Unknown device: user_id is slugged from claimed_name
-    (lowercase, non-alphanumerics → "-", trimmed; empty → "user"). If NO users
-    exist yet, the user bootstraps as admin and the device is allowlisted with
-    a fresh token ({:paired, _}); otherwise the device is pending with a nil
-    token ({:pending, _}) — including new devices claiming an EXISTING user.
+  Decide one `pair_request` by one-time code (stage1-v8 S2.2). The freeze and its
+  escape hatch of core fix (A) no longer apply (S0.1). Returns `{:paired, device}`
+  with the new token, or `{:refused, reason, message}`; an uncoded request creates
+  no row.
   """
-  @spec pair(db(), %{
-          device_id: String.t(),
-          claimed_name: String.t(),
-          platform: String.t() | nil,
-          model: String.t() | nil
-        }) :: pair_outcome()
-  def pair(db \\ Tightbeam.DB, input) do
-    transaction!(db, fn txn ->
-      device_id = Map.fetch!(input, :device_id)
-
-      case select_device(txn, "d.deviceId = ?1", [device_id]) do
-        [row] ->
-          case to_device(row) do
-            %{status: "denied"} ->
-              :denied
-
-            %{status: "pending"} = device ->
-              {:pending, device}
-
-            %{status: "allowlisted"} ->
-              updated_at = now()
-
-              Txn.q(txn, "UPDATE devices SET token = ?2 WHERE deviceId = ?1", [
-                device_id,
-                mint_token()
-              ])
-
-              stamp_device_in_txn(txn, device_id, updated_at)
-
-              {:paired, must_get(txn, device_id)}
-          end
-
-        [] ->
-          claimed_name = Map.fetch!(input, :claimed_name)
-          user_id = slug_user_id(claimed_name)
-          first_ever? = Txn.q(txn, "SELECT COUNT(*) FROM users") == [[0]]
-          ensure_user(txn, user_id)
-          status = if first_ever?, do: "allowlisted", else: "pending"
-          token = if first_ever?, do: mint_token(), else: nil
-
-          Txn.q(
-            txn,
-            """
-              INSERT INTO devices
-                (deviceId, userId, claimedName, status, token, platform, model, createdAt)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-            """,
-            [
-              device_id,
-              user_id,
-              claimed_name,
-              status,
-              token,
-              Map.fetch!(input, :platform),
-              Map.fetch!(input, :model),
-              now()
-            ]
-          )
-
-          device = must_get(txn, device_id)
-          stamp_device_in_txn(txn, device_id, device.created_at)
-          if first_ever?, do: {:paired, device}, else: {:pending, device}
-      end
-    end)
-  end
+  @spec pair(db(), map(), keyword()) ::
+          {:paired, %{device_id: String.t(), user_id: String.t(), token: String.t()}}
+          | {:refused, String.t(), String.t()}
+  def pair(db \\ Tightbeam.DB, input, opts \\ []),
+    do: Tightbeam.DeviceLifecycle.pair(db, input, opts)
 
   @doc "Device by bearer token — ONLY if allowlisted (revoked/pending tokens never resolve)."
   @spec by_token(db(), String.t()) :: device() | nil
@@ -158,106 +107,103 @@ defmodule Tightbeam.Devices do
     one_device_or_nil(rows)
   end
 
-  @doc """
-  Approve a pending device: status → allowlisted, mint a fresh token, and
-  attach to the claimed user (or the explicit override `user_id`, creating it
-  non-admin if new). Raises on unknown device.
-  """
-  @spec approve(db(), String.t(), String.t() | nil) :: device()
-  def approve(db \\ Tightbeam.DB, device_id, user_id \\ nil) do
-    transaction!(db, fn txn ->
-      must_get(txn, device_id)
-      if user_id, do: ensure_user(txn, user_id)
+  if @test_fixtures do
+    @doc """
+    Approve a pending device: status → allowlisted, mint a fresh token, and
+    attach to the claimed user (or the explicit override `user_id`, creating it
+    non-admin if new). Raises on unknown device.
+    """
+    @spec approve(db(), String.t(), String.t() | nil) :: device()
+    def approve(db \\ Tightbeam.DB, device_id, user_id \\ nil) do
+      transaction!(db, fn txn ->
+        must_get(txn, device_id)
+        if user_id, do: ensure_user(txn, user_id)
 
-      Txn.q(
-        txn,
-        """
-          UPDATE devices
-          SET status = 'allowlisted', userId = COALESCE(?2, userId), token = ?3
-          WHERE deviceId = ?1
-        """,
-        [device_id, user_id, mint_token()]
-      )
+        Txn.q(
+          txn,
+          """
+            UPDATE devices
+            SET status = 'allowlisted', userId = COALESCE(?2, userId), token = ?3
+            WHERE deviceId = ?1
+          """,
+          [device_id, user_id, mint_token()]
+        )
 
-      stamp_device_in_txn(txn, device_id, now())
+        stamp_device_in_txn(txn, device_id, now())
 
-      must_get(txn, device_id)
-    end)
+        must_get(txn, device_id)
+      end)
+    end
   end
 
-  @doc false
-  def approve_with_firehose(db, device_id, user_id, call) do
-    transaction!(db, fn txn ->
-      must_get(txn, device_id)
-      if user_id, do: ensure_user(txn, user_id)
+  if @test_fixtures do
+    @doc "Deny a device: status → denied, token cleared. Raises on unknown device."
+    @spec deny(db(), String.t()) :: :ok
+    def deny(db \\ Tightbeam.DB, device_id) do
+      transaction!(db, fn txn ->
+        must_get(txn, device_id)
 
-      Txn.q(
-        txn,
-        "UPDATE devices SET status = 'allowlisted', userId = COALESCE(?2, userId), token = ?3 WHERE deviceId = ?1",
-        [device_id, user_id, mint_token()]
-      )
+        Txn.q(txn, "UPDATE devices SET status = 'denied', token = NULL WHERE deviceId = ?1", [
+          device_id
+        ])
 
-      stamp_device_in_txn(txn, device_id, now())
-      device = firehose_device_in_txn(txn, device_id)
-      Publisher.maybe_accepted_in_txn(txn, call, %{device: device})
-      device
-    end)
-  end
+        stamp_device_in_txn(txn, device_id, now())
 
-  @doc "Deny a device: status → denied, token cleared. Raises on unknown device."
-  @spec deny(db(), String.t()) :: :ok
-  def deny(db \\ Tightbeam.DB, device_id) do
-    transaction!(db, fn txn ->
-      must_get(txn, device_id)
-
-      Txn.q(txn, "UPDATE devices SET status = 'denied', token = NULL WHERE deviceId = ?1", [
-        device_id
-      ])
-
-      stamp_device_in_txn(txn, device_id, now())
-
-      :ok
-    end)
+        :ok
+      end)
+    end
   end
 
   @doc false
   def deny_with_firehose(db, device_id, call) do
     transaction!(db, fn txn ->
-      must_get(txn, device_id)
-
-      Txn.q(txn, "UPDATE devices SET status = 'denied', token = NULL WHERE deviceId = ?1", [
-        device_id
-      ])
-
-      stamp_device_in_txn(txn, device_id, now())
-
-      Publisher.maybe_accepted_in_txn(txn, call, %{device: firehose_device_in_txn(txn, device_id)})
-
-      :ok
+      with :ok <- GrantAuth.authorize_in_txn(txn, call) do
+        deny_in_txn(txn, device_id, call)
+      end
     end)
   end
 
-  @doc "Revoke a device's token (status unchanged — it re-pairs). Raises on unknown device."
-  @spec revoke(db(), String.t()) :: :ok
-  def revoke(db \\ Tightbeam.DB, device_id) do
-    transaction!(db, fn txn ->
-      must_get(txn, device_id)
-      Txn.q(txn, "UPDATE devices SET token = NULL WHERE deviceId = ?1", [device_id])
-      stamp_device_in_txn(txn, device_id, now())
-      :ok
-    end)
+  defp deny_in_txn(txn, device_id, call) do
+    must_get(txn, device_id)
+
+    Txn.q(txn, "UPDATE devices SET status = 'denied', token = NULL WHERE deviceId = ?1", [
+      device_id
+    ])
+
+    stamp_device_in_txn(txn, device_id, now())
+
+    Publisher.maybe_accepted_in_txn(txn, call, %{device: firehose_device_in_txn(txn, device_id)})
+
+    :ok
+  end
+
+  if @test_fixtures do
+    @doc "Revoke a device's token (status unchanged — it re-pairs). Raises on unknown device."
+    @spec revoke(db(), String.t()) :: :ok
+    def revoke(db \\ Tightbeam.DB, device_id) do
+      transaction!(db, fn txn ->
+        must_get(txn, device_id)
+        Txn.q(txn, "UPDATE devices SET token = NULL WHERE deviceId = ?1", [device_id])
+        stamp_device_in_txn(txn, device_id, now())
+        :ok
+      end)
+    end
   end
 
   @doc false
   def revoke_with_firehose(db, device_id, call) do
     transaction!(db, fn txn ->
-      must_get(txn, device_id)
-      Txn.q(txn, "UPDATE devices SET token = NULL WHERE deviceId = ?1", [device_id])
-      stamp_device_in_txn(txn, device_id, now())
+      with :ok <- GrantAuth.authorize_in_txn(txn, call) do
+        must_get(txn, device_id)
+        Txn.q(txn, "UPDATE devices SET token = NULL WHERE deviceId = ?1", [device_id])
+        stamp_device_in_txn(txn, device_id, now())
 
-      Publisher.maybe_accepted_in_txn(txn, call, %{device: firehose_device_in_txn(txn, device_id)})
+        Publisher.maybe_accepted_in_txn(txn, call, %{
+          device: firehose_device_in_txn(txn, device_id)
+        })
 
-      :ok
+        :ok
+      end
     end)
   end
 
@@ -282,31 +228,50 @@ defmodule Tightbeam.Devices do
     end
   end
 
-  @doc "Add a user. The shared cold-start insertion rule makes the first user admin."
-  @spec add_user(db(), String.t(), boolean()) :: user()
-  def add_user(db \\ Tightbeam.DB, user_id, is_admin) do
-    transaction!(db, fn txn ->
-      insert_user(txn, user_id, is_admin)
+  if @test_fixtures do
+    @doc "Add a user. The shared cold-start insertion rule makes the first user admin."
+    @spec add_user(db(), String.t(), boolean()) :: user()
+    def add_user(db \\ Tightbeam.DB, user_id, is_admin) do
+      transaction!(db, fn txn ->
+        insert_user(txn, user_id, is_admin)
 
-      user = must_get_user(txn, user_id)
-      :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
-      user
-    end)
+        user = must_get_user(txn, user_id)
+        :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
+        user
+      end)
+    end
   end
 
   @doc false
   def add_user_with_firehose(db, user_id, is_admin, call) do
     transaction!(db, fn txn ->
-      if Txn.q(txn, "SELECT 1 FROM users WHERE userId = ?1", [user_id]) != [] do
-        %{code: "user_exists", message: "user already exists: #{user_id}"}
-      else
-        insert_user(txn, user_id, is_admin)
-        user = StateResources.query_user(txn, user_id)
-        :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
-        Publisher.maybe_accepted_in_txn(txn, call, %{user: user})
-        user
+      authorized = GrantAuth.authorize_in_txn(txn, call)
+
+      cond do
+        authorized != :ok ->
+          authorized
+
+        Txn.q(txn, "SELECT 1 FROM users WHERE userId = ?1", [user_id]) != [] ->
+          %{code: "user_exists", message: "user already exists: #{user_id}"}
+
+        true ->
+          insert_user(txn, user_id, is_admin)
+          user = StateResources.query_user(txn, user_id)
+          :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
+          Publisher.maybe_accepted_in_txn(txn, call, %{user: user})
+          user
       end
     end)
+  end
+
+  @doc false
+  # Stage 1 R-c: the user a gated `approve-device` names, created non-admin in the
+  # command's own transaction under the shared insertion rule. The caller has
+  # authorized the call and checked that no row holds the id, and
+  # writes the creation record in the same transaction.
+  def create_code_user_in_txn(%Txn{} = txn, user_id) do
+    insert_user(txn, user_id, false)
+    :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
   end
 
   @doc false
@@ -316,15 +281,23 @@ defmodule Tightbeam.Devices do
   @doc false
   def promote_user_with_firehose(db, user_id, is_admin, call) do
     transaction!(db, fn txn ->
-      user = must_get_user(txn, user_id)
+      with :ok <- GrantAuth.authorize_in_txn(txn, call) do
+        promote_in_txn(txn, user_id, is_admin, call)
+      end
+    end)
+  end
 
-      desired = !!is_admin
+  defp promote_in_txn(txn, user_id, is_admin, call) do
+    user = must_get_user(txn, user_id)
+    desired = !!is_admin
 
-      if user.is_admin == desired do
+    cond do
+      user.is_admin == desired ->
         :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
         Publisher.maybe_observed_accepted_in_txn(txn, call)
         %{user: StateResources.query_user(txn, user_id), changed: false}
-      else
+
+      true ->
         Txn.q(txn, "UPDATE users SET isAdmin = ?2 WHERE userId = ?1", [
           user_id,
           if(desired, do: 1, else: 0)
@@ -338,25 +311,26 @@ defmodule Tightbeam.Devices do
         class = if desired, do: "user.promoted", else: "user.demoted"
         Publisher.committed_in_txn(txn, class, projection, %{"userId" => user_id})
         %{user: projection, changed: true}
-      end
-    end)
+    end
   end
 
-  @doc "Set a user's admin bit (the promote-user verb's write). Raises on unknown user."
-  @spec set_user_admin(db(), String.t(), boolean()) :: user()
-  def set_user_admin(db \\ Tightbeam.DB, user_id, is_admin) do
-    transaction!(db, fn txn ->
-      must_get_user(txn, user_id)
+  if @test_fixtures do
+    @doc "Set a user's admin bit (the promote-user verb's write). Raises on unknown user."
+    @spec set_user_admin(db(), String.t(), boolean()) :: user()
+    def set_user_admin(db \\ Tightbeam.DB, user_id, is_admin) do
+      transaction!(db, fn txn ->
+        must_get_user(txn, user_id)
 
-      Txn.q(txn, "UPDATE users SET isAdmin = ?2 WHERE userId = ?1", [
-        user_id,
-        if(is_admin, do: 1, else: 0)
-      ])
+        Txn.q(txn, "UPDATE users SET isAdmin = ?2 WHERE userId = ?1", [
+          user_id,
+          if(is_admin, do: 1, else: 0)
+        ])
 
-      user = must_get_user(txn, user_id)
-      :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
-      user
-    end)
+        user = must_get_user(txn, user_id)
+        :ok = TerminalCredentialFailure.reconcile_admin_in_txn(txn, user_id)
+        user
+      end)
+    end
   end
 
   @doc "Pending devices, oldest first (the approval queue)."
@@ -460,13 +434,15 @@ defmodule Tightbeam.Devices do
     }
   end
 
-  defp ensure_user(txn, user_id) do
-    case Txn.q(txn, "SELECT userId FROM users WHERE userId = ?1", [user_id]) do
-      [] ->
-        insert_user(txn, user_id, false)
+  if @test_fixtures do
+    defp ensure_user(txn, user_id) do
+      case Txn.q(txn, "SELECT userId FROM users WHERE userId = ?1", [user_id]) do
+        [] ->
+          insert_user(txn, user_id, false)
 
-      [_] ->
-        :ok
+        [_] ->
+          :ok
+      end
     end
   end
 
@@ -500,18 +476,10 @@ defmodule Tightbeam.Devices do
     %{user_id: user_id, is_admin: is_admin == 1, created_at: created_at}
   end
 
-  defp slug_user_id(claimed_name) do
-    case claimed_name
-         |> String.downcase()
-         |> String.replace(~r/[^a-z0-9]+/, "-")
-         |> String.trim("-") do
-      "" -> "user"
-      slug -> slug
+  if @test_fixtures do
+    defp mint_token do
+      "tbt_" <> (:crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false))
     end
-  end
-
-  defp mint_token do
-    "tbt_" <> (:crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false))
   end
 
   defp transaction!(db, fun) do
