@@ -1,7 +1,7 @@
 defmodule Tightbeam.PeopleMessagesTest do
   use Tightbeam.TestCase, async: false
 
-  alias Tightbeam.{DB, Devices, Escalation, Model, Org, PeopleMessages, PeopleReadiness}
+  alias Tightbeam.{DB, Devices, Escalation, Model, Org, PeopleMessages, PeopleReadiness, Wakes}
 
   @sender "agent:people:sender"
   @relay "agent:people:relay"
@@ -317,12 +317,13 @@ defmodule Tightbeam.PeopleMessagesTest do
                "SELECT wakeId FROM people_events WHERE kind='answer' AND event='ruling'"
              )
 
-    assert {:ok, [[^ruling_wake]]} =
-             DB.query(
-               db,
-               "SELECT wakeId FROM wakes WHERE conditionKind='escalation-ruled' AND conditionScope=?1",
-               [request.id]
-             )
+    request_id = request.id
+
+    assert %{
+             state: "pending",
+             condition_kind: "escalation-ruled",
+             condition_scope: ^request_id
+           } = Wakes.get(db, ruling_wake)
 
     assert {:ok, prompt} =
              DB.transaction(db, &Tightbeam.Wakes.delivery_prompt_in_txn(&1, ruling_wake))

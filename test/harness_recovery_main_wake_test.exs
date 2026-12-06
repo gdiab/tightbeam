@@ -1163,7 +1163,18 @@ defmodule Tightbeam.HarnessRecoveryMainWakeTest do
     assert {:ok, [[0]]} =
              DB.query(
                ctx.db,
-               "SELECT count(*) FROM wakes WHERE sessionKey IN (?1,?2,?3)",
+               "SELECT count(*) FROM wakes WHERE sessionKey IN (?1,?2,?3) AND consumer IS NULL",
+               [member_a1, member_a2, member_b1]
+             )
+
+    # Opening the quota park also files its internal six-hour stranding check
+    # on one affected session. It is consumed by ParkStranding and is never an
+    # agent or person notification, so it is deliberately outside the query
+    # above.
+    assert {:ok, [[1]]} =
+             DB.query(
+               ctx.db,
+               "SELECT count(*) FROM wakes WHERE sessionKey IN (?1,?2,?3) AND consumer='park_stranding'",
                [member_a1, member_a2, member_b1]
              )
   end
