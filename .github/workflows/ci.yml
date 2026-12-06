@@ -26,6 +26,16 @@ on:
         default: "off"
         type: choice
         options: ["off", "on"]
+      stage2_focused:
+        description: "Run only the reviewed Stage 2 focused Ubuntu evidence job"
+        required: false
+        default: "off"
+        type: choice
+        options: ["off", "on"]
+      profile_sha256:
+        description: "Reviewed SHA-256 of the Stage 2 focused evidence profile"
+        required: false
+        type: string
       candidate_tree:
         description: "Exact 40-hex tree required when docs_validation is on"
         required: false
@@ -50,7 +60,7 @@ env:
 
 jobs:
   test:
-    if: github.event_name != 'workflow_dispatch' || inputs.docs_validation != 'on'
+    if: github.event_name != 'workflow_dispatch' || (inputs.docs_validation != 'on' && inputs.stage2_focused != 'on')
     strategy:
       fail-fast: false
       matrix:
@@ -320,6 +330,164 @@ jobs:
           du -sh tmp _build deps cli/target 2>/dev/null || true
           df -h "$GITHUB_WORKSPACE"
 
+  stage2-focused-linux:
+    if: github.event_name == 'workflow_dispatch' && inputs.stage2_focused == 'on' && inputs.docs_validation == 'off'
+    name: stage2-focused-linux
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Admit the exact fork-hosted dispatch envelope
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+          PROFILE_SHA256: ${{ inputs.profile_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'gdiab/tightbeam'
+          test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-96c8cfb9'
+          test "$CANDIDATE_SHA" = '96c8cfb933aa6dc14137f4f7ba9596aea29ae298'
+          test "$CANDIDATE_TREE" = 'd096c1d99e55cc73e7c0902201a177f460c8649e'
+          [[ "$PROFILE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+      - name: Check out the reviewed harness support commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: harness
+          persist-credentials: false
+
+      - name: Check out the exact product candidate separately
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          path: source
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify harness, product, profile, locks and predecessor fixture
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+          PROFILE_SHA256: ${{ inputs.profile_sha256 }}
+        run: |
+          set -euo pipefail
+          profile='harness/.github/evidence/stage2-96c8cfb9-profile.json'
+          test "$(git -C harness rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C source rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=no)"
+          test "$(sha256sum "$profile" | awk '{print $1}')" = "$PROFILE_SHA256"
+
+          check_sha() {
+            local expected=$1 path=$2
+            local actual
+            actual=$(sha256sum "$path" | awk '{print $1}')
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::$path SHA-256 mismatch: $actual"
+              exit 1
+            fi
+          }
+
+          check_sha bad70134e7aa0fecd1ef6ae4313f3f958d6a65e54cd7c32100336fee9b0b8499 source/.tool-versions
+          check_sha 20ae43fc6f623786a144c4ef861cf9fa6cb0530311ff7d92d49cb6ae52d92245 source/rust-toolchain.toml
+          check_sha 777309e47c7a630ce5e746895412a157dc5b83d44e948418454fef8656155c87 source/mix.lock
+          check_sha aaca0f8b7e7d4bb6f629a1ea79b303c3356a77cea5983be2389c960380ce355f source/cli/Cargo.lock
+          check_sha e919b47daacc296442a4ea8f210dc01e07ea8c9294bae3acfb3ab4a0e2e66742 source/native/tightbeam_native/Cargo.lock
+          check_sha 80ea2488894845ef43410ce1c9bc94f1890f247a3806e45d7ce0307a71af35d8 source/native/topline_unicode/Cargo.lock
+          check_sha cb7058bde5e063362d2b9539a9b358bf6366de0ef22e27ffab5cf17e1dba7694 source/test/fixtures/releases/0.1.17+5505.sql
+
+          python3 harness/.github/evidence/verify-stage2-profile.py verify "$profile" --source source
+
+      - name: Verify the focused profile reader's static/unit contract
+        run: python3 harness/.github/evidence/test_verify_stage2_profile.py
+
+      - name: Record the hosted image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$ImageOS" = 'ubuntu24'
+          printf 'ImageOS=%s\nImageVersion=%s\n' "$ImageOS" "$ImageVersion"
+
+      - name: Install BEAM 28.5 and Elixir 1.19.5
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "28.5"
+          elixir-version: "1.19.5"
+
+      - name: Install Rust 1.100.1
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.1"
+          components: rustfmt
+
+      - name: Install Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Verify exact toolchains
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          erlang_version=$(erl -noshell -eval \
+            'Root = code:root_dir(), Release = erlang:system_info(otp_release), {ok, Version} = file:read_file(filename:join([Root, "releases", Release, "OTP_VERSION"])), io:format("~s", [Version]), halt().')
+          case "$erlang_version" in
+            28.5) ;;
+            28.5.*)
+              suffix=${erlang_version#28.5.}
+              case "$suffix" in ''|*[!0-9.]*|.*|*.|*..*) exit 1 ;; esac
+              ;;
+            *) exit 1 ;;
+          esac
+          elixir --version | grep -Fx 'Elixir 1.19.5 (compiled with Erlang/OTP 28)'
+          test "$(rustc --version | awk '{print $2}')" = '1.100.1'
+          test "$(node --version)" = 'v24.0.0' || [[ "$(node --version)" =~ ^v24\.[0-9]+\.[0-9]+$ ]]
+          printf 'Erlang %s\n' "$erlang_version"
+          elixir --version
+          rustc --version
+          node --version
+
+      - name: Supply and compile only the exact candidate
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo fetch --locked --manifest-path cli/Cargo.toml
+          cargo fetch --locked --manifest-path native/topline_unicode/Cargo.toml
+          cargo fetch --locked --manifest-path native/tightbeam_native/Cargo.toml
+          mix deps.get
+          cargo build --release --locked --manifest-path cli/Cargo.toml
+          mix compile
+          MIX_ENV=test scripts/test_sandbox.sh mix compile
+          git diff --exit-code -- mix.lock cli/Cargo.lock \
+            native/tightbeam_native/Cargo.lock native/topline_unicode/Cargo.lock
+
+      - name: Put source-built and fixture CLIs on PATH
+        shell: bash
+        run: |
+          echo "$GITHUB_WORKSPACE/source/priv/harness_cli" >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE/source/cli/target/release" >> "$GITHUB_PATH"
+
+      - name: Run the one focused sandboxed Mix suite and reconcile every identity
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          profile='../harness/.github/evidence/stage2-96c8cfb9-profile.json'
+          verifier='../harness/.github/evidence/verify-stage2-profile.py'
+          log="$RUNNER_TEMP/stage2-focused.log"
+          mapfile -t paths < <(python3 "$verifier" paths "$profile")
+          test "${#paths[@]}" -eq 47
+
+          set +e
+          scripts/test_sandbox.sh mix test --trace "${paths[@]}" 2>&1 | tee "$log"
+          test_status=${PIPESTATUS[0]}
+          set -e
+          printf 'STAGE2_TEST_EXIT=%s\n' "$test_status" | tee -a "$log"
+          python3 "$verifier" results "$profile" "$log"
+
   # THE DEPLOY ARTIFACT IS BUILT HERE, from the pushed SHA, by a machine nobody
   # develops or smoke-tests on. Building it from a dev tree conflates "what I
   # have" with "what was reviewed"; building it on the smoke host conflates the
@@ -331,7 +499,7 @@ jobs:
   # not pass on that platform.
   release:
     needs: test
-    if: github.event_name != 'merge_group' && (startsWith(github.ref, 'refs/heads/0.1.') || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name != 'merge_group' && inputs.stage2_focused != 'on' && (startsWith(github.ref, 'refs/heads/0.1.') || startsWith(github.ref, 'refs/tags/v'))
     strategy:
       matrix:
         include:
@@ -428,7 +596,7 @@ jobs:
 
 
   docs-validation:
-    if: github.event_name == 'workflow_dispatch' && inputs.docs_validation == 'on'
+    if: github.event_name == 'workflow_dispatch' && inputs.docs_validation == 'on' && inputs.stage2_focused != 'on'
     name: docs validation ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

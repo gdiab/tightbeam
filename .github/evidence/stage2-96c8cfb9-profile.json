@@ -1,0 +1,4616 @@
+{
+  "schema": "tightbeam.stage2-focused-profile.v1",
+  "candidate": {
+    "commit": "96c8cfb933aa6dc14137f4f7ba9596aea29ae298",
+    "tree": "d096c1d99e55cc73e7c0902201a177f460c8649e"
+  },
+  "failed_subject": {
+    "commit": "bb00dc72e9327e4c11dfeede00672f1364abc68a",
+    "tree": "58100060906fdacc98db8b21abb1876d724ed160",
+    "classification_artifact": "art_bd68d9fc",
+    "classification_sha256": "caf766ab9f9e9da999f17a9f357bc0ca4e3c1db4e195420100ecf8349a5d4282"
+  },
+  "expected": {
+    "roots": 43,
+    "rows": 220,
+    "files": 47,
+    "controls": 4,
+    "classes": {
+      "A": 75,
+      "B": 87,
+      "C": 20,
+      "D": 38,
+      "E": 0
+    }
+  },
+  "roots": [
+    {
+      "id": "A-R01",
+      "class": "B",
+      "expected_rows": 17,
+      "cause": "Pairing fixture omits the required one-time pairing code",
+      "owner": "Boundary A fixture owner, coordinated with Boundary B device lifecycle",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R02",
+      "class": "B",
+      "expected_rows": 1,
+      "cause": "Removed-user socket fixture uses an unauthenticated remover",
+      "owner": "Boundary A fixture owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R04",
+      "class": "A",
+      "expected_rows": 8,
+      "cause": "Receipt/completion admission is bypassed or its manual surface is incomplete",
+      "owner": "Boundary A completion/receipt owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R05",
+      "class": "B",
+      "expected_rows": 2,
+      "cause": "Receipt policy fixture uses an absent legacy identity-rule path",
+      "owner": "Boundary A receipt fixture owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R06",
+      "class": "B",
+      "expected_rows": 2,
+      "cause": "Synthetic policy/commit references fail current canonical binding",
+      "owner": "Boundary A receipt/commit fixture owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R07",
+      "class": "D",
+      "expected_rows": 11,
+      "cause": "Legacy FYI/settlement expectations conflict with reviewed commit-keyed admission",
+      "owner": "Boundary A completion-test owner with contract owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R08",
+      "class": "B",
+      "expected_rows": 7,
+      "cause": "Completion specimen/rule fixture does not compose with the current map/rule shape",
+      "owner": "Boundary A completion fixture owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R09",
+      "class": "A",
+      "expected_rows": 2,
+      "cause": "A supported sibling policy disappears when another purpose is unsupported",
+      "owner": "Boundary A rules owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R10",
+      "class": "B",
+      "expected_rows": 2,
+      "cause": "Artifact-revision fixture uses commit refs rejected by canonical validation",
+      "owner": "Boundary A rules fixture owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R11",
+      "class": "A",
+      "expected_rows": 17,
+      "cause": "Recovery seed omits required cadence keys",
+      "owner": "Boundary A recovery-seed/runtime owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R12",
+      "class": "B",
+      "expected_rows": 3,
+      "cause": "Rate-limit fixtures use duplicate IDs or superseded composed APIs",
+      "owner": "Boundary A rate-limit fixture owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R13",
+      "class": "D",
+      "expected_rows": 10,
+      "cause": "Park fixture expects two failures while reviewed quota semantics fence the first known quota failure",
+      "owner": "Boundary A quota-test owner with quota contract owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R14",
+      "class": "A",
+      "expected_rows": 1,
+      "cause": "Lane admission does not honor the standing limit-fallback hold",
+      "owner": "Boundary A lane/limit-fallback owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R15",
+      "class": "A",
+      "expected_rows": 7,
+      "cause": "Gateway configuration omits accepted owner-alert settings",
+      "owner": "Boundary A owner-alert gateway configuration owner",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "A-R16",
+      "class": "B",
+      "expected_rows": 14,
+      "cause": "Owner-alert runner omits the required journal-id probe",
+      "owner": "Boundary A owner-alert fixture owner, coordinated with Harklight interface",
+      "evidence": "Boundary A exact-row readback art_54252d54"
+    },
+    {
+      "id": "B-RC1",
+      "class": "B",
+      "expected_rows": 10,
+      "cause": "operator-ask fixture omits the required work binding",
+      "owner": "Boundary B",
+      "evidence": "Boundary B exact-row readback art_1df44836"
+    },
+    {
+      "id": "B-RC2",
+      "class": "B",
+      "expected_rows": 8,
+      "cause": "device-pair fixture omits the one-time pairing code",
+      "owner": "Boundary B",
+      "evidence": "Boundary B exact-row readback art_1df44836"
+    },
+    {
+      "id": "B-RC3",
+      "class": "B",
+      "expected_rows": 5,
+      "cause": "fixture uses a synthetic user principal incompatible with S09",
+      "owner": "Boundary B",
+      "evidence": "Boundary B exact-row readback art_1df44836"
+    },
+    {
+      "id": "B-RC4",
+      "class": "B",
+      "expected_rows": 3,
+      "cause": "fixture is missing add_user_removal_columns!/1",
+      "owner": "Boundary B hunk + integrator/Boundary A user-removal test support",
+      "evidence": "Boundary B exact-row readback art_1df44836"
+    },
+    {
+      "id": "B-RC5",
+      "class": "A",
+      "expected_rows": 1,
+      "cause": "socket checks device_revoked before user_removed",
+      "owner": "integrator (socket.ex composition; order from b8e183cc, exposed by 1b29547b by_token filter)",
+      "evidence": "Boundary B exact-row readback art_1df44836"
+    },
+    {
+      "id": "B-RC6",
+      "class": "B",
+      "expected_rows": 1,
+      "cause": "gateway registry fixture omits the users/remove-user entries",
+      "owner": "integrator (with a97038ff handler join)",
+      "evidence": "Boundary B exact-row readback art_1df44836"
+    },
+    {
+      "id": "C-R1",
+      "class": "C",
+      "expected_rows": 10,
+      "cause": "CLI conversion chose TestIsolation.cmd where the reviewed FixtureSession route is required",
+      "owner": "Boundary C fixture/isolation owner",
+      "evidence": "Boundary C exact-source/readback art_d31c4887"
+    },
+    {
+      "id": "C-R2",
+      "class": "C",
+      "expected_rows": 8,
+      "cause": "conformance fixture marker route is unenrolled; refusal is correct unless the spec owner approves enrollment",
+      "owner": "Boundary C fixture/isolation owner + spec owner",
+      "evidence": "Boundary C exact-source/readback art_d31c4887"
+    },
+    {
+      "id": "C-R3",
+      "class": "A",
+      "expected_rows": 6,
+      "cause": "memory-guard owner-alert join is missing from production composition",
+      "owner": "Integrator shared production join",
+      "evidence": "Boundary C exact-source/readback art_d31c4887"
+    },
+    {
+      "id": "C-R4",
+      "class": "B",
+      "expected_rows": 1,
+      "cause": "embedded R3-T4 fixture text is detected as a synchronous test module",
+      "owner": "Boundary C fixture owner",
+      "evidence": "Boundary C exact-source/readback art_d31c4887"
+    },
+    {
+      "id": "C-R5",
+      "class": "C",
+      "expected_rows": 1,
+      "cause": "Claude readiness fixture temp directory is outside the reviewed sandbox",
+      "owner": "Boundary C fixture/isolation owner",
+      "evidence": "Boundary C exact-source/readback art_d31c4887"
+    },
+    {
+      "id": "I01",
+      "class": "A",
+      "expected_rows": 21,
+      "cause": "Missing shared attest_receipts DDL/migration",
+      "owner": "Integrator shared DDL/migration owner; Boundary A receipt behavior owner",
+      "evidence": "Boundary A exact-row readback art_54252d54 + integrator exact-source DDL readback"
+    },
+    {
+      "id": "I02",
+      "class": "B",
+      "expected_rows": 3,
+      "cause": "Predecessor schema fixture is incomplete",
+      "owner": "Shared schema fixture owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I03",
+      "class": "B",
+      "expected_rows": 3,
+      "cause": "Distribution fixture setup fails before S17 behavior",
+      "owner": "Integrator + S17 fixture owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I04",
+      "class": "A",
+      "expected_rows": 6,
+      "cause": "Recovery cadence seed and schedule path are incomplete",
+      "owner": "Boundary A recovery/runtime owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I05",
+      "class": "A",
+      "expected_rows": 1,
+      "cause": "Recovery release emits an unexpected member wake",
+      "owner": "Boundary A recovery/runtime owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I06",
+      "class": "D",
+      "expected_rows": 12,
+      "cause": "Legacy FYI/completion expectations conflict with current commit-keyed admission",
+      "owner": "Completion contract owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I07",
+      "class": "A",
+      "expected_rows": 3,
+      "cause": "Park completion leaves durable hold or park state behind",
+      "owner": "Integrator recovery/park join owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I08",
+      "class": "D",
+      "expected_rows": 1,
+      "cause": "Actor-schema upgrade compatibility contract is unresolved",
+      "owner": "Schema compatibility contract owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I09",
+      "class": "D",
+      "expected_rows": 2,
+      "cause": "Row-preservation contract versus accepted schema width changes is unresolved",
+      "owner": "Migration/data-preservation contract owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I10",
+      "class": "D",
+      "expected_rows": 2,
+      "cause": "Retired-rule behavior conflicts with legacy built-in expectations",
+      "owner": "Rules contract owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I11",
+      "class": "B",
+      "expected_rows": 1,
+      "cause": "Wake fixture omits current required reason",
+      "owner": "Wake fixture owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I12",
+      "class": "B",
+      "expected_rows": 1,
+      "cause": "Credential migration fixture has a stale accepted-stamp sequence",
+      "owner": "Credential migration fixture owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I13",
+      "class": "A",
+      "expected_rows": 1,
+      "cause": "Decision advice loses a still-required condition wake",
+      "owner": "Decision/wake runtime owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I14",
+      "class": "A",
+      "expected_rows": 1,
+      "cause": "Preflight appears to accept an invalid empty environment pair",
+      "owner": "Isolation/config parser owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I15",
+      "class": "C",
+      "expected_rows": 1,
+      "cause": "Reviewed isolation guard correctly refuses a production path",
+      "owner": "Isolation fixture owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I16",
+      "class": "B",
+      "expected_rows": 1,
+      "cause": "Client fixture omits one-time pairing code",
+      "owner": "Client fixture owner + Boundary B",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    },
+    {
+      "id": "I17",
+      "class": "B",
+      "expected_rows": 2,
+      "cause": "Memory fixture uses duplicate display names",
+      "owner": "Memory-guard fixture owner",
+      "evidence": "Integrator joined static readback of exact source and captured diagnostics"
+    }
+  ],
+  "files": [
+    {
+      "path": "test/acp_adapter_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/assets_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/assignments_test.exs",
+      "expected_rows": 23
+    },
+    {
+      "path": "test/attest_fyi_test.exs",
+      "expected_rows": 10
+    },
+    {
+      "path": "test/change_socket_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/check_tier_test.exs",
+      "expected_rows": 4
+    },
+    {
+      "path": "test/claude_cli_readiness_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/cli_integration_test.exs",
+      "expected_rows": 11
+    },
+    {
+      "path": "test/client_e2e_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/conformance_test.exs",
+      "expected_rows": 8
+    },
+    {
+      "path": "test/coordinator_hold_decisions_test.exs",
+      "expected_rows": 5
+    },
+    {
+      "path": "test/credential_health_cli_test.exs",
+      "expected_rows": 6
+    },
+    {
+      "path": "test/credential_health_test.exs",
+      "expected_rows": 6
+    },
+    {
+      "path": "test/device_lifecycle_user_creation_test.exs",
+      "expected_rows": 2
+    },
+    {
+      "path": "test/distribution_bootstrap_test.exs",
+      "expected_rows": 3
+    },
+    {
+      "path": "test/escalation_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/file_effect_validation_port_test.exs",
+      "expected_rows": 3
+    },
+    {
+      "path": "test/gateway_test.exs",
+      "expected_rows": 5
+    },
+    {
+      "path": "test/harklight_briefings_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/harness_health_test.exs",
+      "expected_rows": 14
+    },
+    {
+      "path": "test/harness_recovery_main_wake_test.exs",
+      "expected_rows": 3
+    },
+    {
+      "path": "test/job_trace_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/kungfu_projection_refusal_test.exs",
+      "expected_rows": 3
+    },
+    {
+      "path": "test/late_ruling_handoff_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/limit_fallback_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/memory_guard_test.exs",
+      "expected_rows": 8
+    },
+    {
+      "path": "test/operational_receipts_test.exs",
+      "expected_rows": 18
+    },
+    {
+      "path": "test/owner_alerts_test.exs",
+      "expected_rows": 21
+    },
+    {
+      "path": "test/park_stranding_test.exs",
+      "expected_rows": 10
+    },
+    {
+      "path": "test/people_messages_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/published_schema_compatibility_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/rail_scope_rules_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/rate_limit_release_test.exs",
+      "expected_rows": 5
+    },
+    {
+      "path": "test/release_fixture_upgrade_test.exs",
+      "expected_rows": 2
+    },
+    {
+      "path": "test/rest_core_detail_routes_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/rest_read_connections_test.exs",
+      "expected_rows": 7
+    },
+    {
+      "path": "test/row_reaction_policy_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/rules_builtin_default_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/rules_test.exs",
+      "expected_rows": 6
+    },
+    {
+      "path": "test/schema_shape_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/socket_test.exs",
+      "expected_rows": 5
+    },
+    {
+      "path": "test/supervision_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/terminal_credential_migration_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/test_case_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/test_isolation_test.exs",
+      "expected_rows": 2
+    },
+    {
+      "path": "test/tool_calls_test.exs",
+      "expected_rows": 1
+    },
+    {
+      "path": "test/user_authenticated_grants_test.exs",
+      "expected_rows": 9
+    }
+  ],
+  "rows": [
+    {
+      "id": "F001",
+      "file": "test/acp_adapter_test.exs",
+      "failed_subject_line": 5084,
+      "trace_name": "mixed ACP messageId chunks keep anonymous groups distinct in ordered events",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "mixed ACP messageId chunks keep anonymous groups distinct in ordered events",
+      "source_line": 5084,
+      "source_bindings": [
+        {
+          "path": "test/acp_adapter_test.exs",
+          "text": "mixed ACP messageId chunks keep anonymous groups distinct in ordered events",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F002",
+      "file": "test/assets_test.exs",
+      "failed_subject_line": 18,
+      "trace_name": "put/get roundtrip records owner and writes bytes to disk",
+      "root": "I02",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "put/get roundtrip records owner and writes bytes to disk",
+      "source_line": 19,
+      "source_bindings": [
+        {
+          "path": "test/assets_test.exs",
+          "text": "put/get roundtrip records owner and writes bytes to disk",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F003",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 1675,
+      "trace_name": "terminal notice delivery composition a clean review preserves an automatically reopened code assignment after notice delivery",
+      "root": "A-R08",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"a clean review preserves an automatically reopened #{@producer_effect} assignment after notice delivery\"",
+      "source_line": 1721,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"a clean review preserves an automatically reopened #{@producer_effect} assignment after notice delivery\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F004",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 3640,
+      "trace_name": "cannot-proceed is session-filed, idempotent, pauses one card, releases on its exact custom fact, and leaves a later waiting verdict as a completion FYI",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "cannot-proceed is session-filed, idempotent, pauses one card, releases on its exact custom fact, and leaves a later waiting verdict as a completion FYI",
+      "source_line": 3700,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "cannot-proceed is session-filed, idempotent, pauses one card, releases on its exact custom fact, and leaves a later waiting verdict as a completion FYI",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F005",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 3919,
+      "trace_name": "blocked and waiting verdicts are stated as completion FYIs until explicitly cleared",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "blocked and waiting verdicts are stated as completion FYIs until explicitly cleared",
+      "source_line": 3979,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "blocked and waiting verdicts are stated as completion FYIs until explicitly cleared",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F006",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 3965,
+      "trace_name": "a later waiting verdict after clearance is the completion FYI, including timestamp ties",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "a later waiting verdict after clearance is the completion FYI, including timestamp ties",
+      "source_line": 4025,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "a later waiting verdict after clearance is the completion FYI, including timestamp ties",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F007",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 4017,
+      "trace_name": "prose, unrelated verdict kinds, and another assignment do not clear a blocked verdict FYI",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "prose, unrelated verdict kinds, and another assignment do not clear a blocked verdict FYI",
+      "source_line": 4077,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "prose, unrelated verdict kinds, and another assignment do not clear a blocked verdict FYI",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F008",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 4304,
+      "trace_name": "pending code completion requires holder verification and exact review coverage",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "later independent reviews settle the original pending completion with different or absent refs",
+      "source_anchor": "pending code completion requires holder verification and exact review coverage",
+      "source_line": 4364,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "pending code completion requires holder verification and exact review coverage",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F009",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 4392,
+      "trace_name": "deferred code completion still needs holder verification and independent clean review",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "deferred code completion still needs holder verification and independent clean review",
+      "source_line": 4454,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "deferred code completion still needs holder verification and independent clean review",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F010",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 6973,
+      "trace_name": "verdict attests freeze provenance and project inert producer history columns",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "verdict attests freeze provenance and project inert producer history columns",
+      "source_line": 7039,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "verdict attests freeze provenance and project inert producer history columns",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F011",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 7081,
+      "trace_name": "linked review verdicts require the holder before syntax validation",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "linked review verdicts require the holder before syntax validation",
+      "source_line": 7147,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "linked review verdicts require the holder before syntax validation",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F012",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 7693,
+      "trace_name": "code completion refuses missing verification or review and allows additional reviewed refs",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "code completion states missing verification or review as FYIs and allows additional reviewed refs",
+      "source_anchor": "code completion refuses missing verification or review and allows additional reviewed refs",
+      "source_line": 7759,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "code completion refuses missing verification or review and allows additional reviewed refs",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F013",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8073,
+      "trace_name": "code completion refusal names uncovered verified producer commits",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "code completion FYI names uncovered verified producer commits",
+      "source_anchor": "code completion refusal names uncovered verified producer commits",
+      "source_line": 8143,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "code completion refusal names uncovered verified producer commits",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F014",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8238,
+      "trace_name": "a later review retraction before code completion refuses completion",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "a later review retraction before code completion is stated as a completion FYI",
+      "source_anchor": "a later review retraction before code completion refuses completion",
+      "source_line": 8302,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "a later review retraction before code completion refuses completion",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F015",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8345,
+      "trace_name": "code completion refuses a clean review without the producer commit ref",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "code completion states a clean review without the producer commit ref as an FYI",
+      "source_anchor": "code completion refuses a clean review without the producer commit ref",
+      "source_line": 8403,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "code completion refuses a clean review without the producer commit ref",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F016",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8403,
+      "trace_name": "code completion uses a verified correction on the closed clean review",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "code completion uses a verified correction on the closed clean review",
+      "source_line": 8460,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "code completion uses a verified correction on the closed clean review",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F017",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8545,
+      "trace_name": "code completion ignores a verified correction authored by the producer",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "code completion ignores a verified correction authored by the producer",
+      "source_line": 8601,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "code completion ignores a verified correction authored by the producer",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F018",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8676,
+      "trace_name": "code completion refuses a linked clean review recorded for a different commit",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "code completion states a linked clean review recorded for a different commit as an FYI",
+      "source_anchor": "code completion refuses a linked clean review recorded for a different commit",
+      "source_line": 8731,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "code completion refuses a linked clean review recorded for a different commit",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F019",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8755,
+      "trace_name": "commit-keyed review fallback (amendment A1r3) the specimen shape completes from a clean review on another producer's card",
+      "root": "A-R08",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"the specimen shape completes from a clean review on another producer's card\"",
+      "source_line": 8807,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"the specimen shape completes from a clean review on another producer's card\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F020",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8781,
+      "trace_name": "commit-keyed review fallback (amendment A1r3) changes-requested with absent, empty or disjoint refs does not block",
+      "root": "A-R08",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"changes-requested with absent, empty or disjoint refs does not block\"",
+      "source_line": 8833,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"changes-requested with absent, empty or disjoint refs does not block\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F021",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8800,
+      "trace_name": "commit-keyed review fallback (amendment A1r3) a blocker cleared on its own card lets the fallback pass",
+      "root": "A-R08",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"a blocker cleared on its own card lets the fallback pass\"",
+      "source_line": 8852,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"a blocker cleared on its own card lets the fallback pass\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F022",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8861,
+      "trace_name": "commit-keyed review fallback (amendment A1r3) the review rule lets the fallback decide on the dispatch route",
+      "root": "A-R08",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"the review rule lets the fallback decide on the dispatch route\"",
+      "source_line": 8913,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"the review rule lets the fallback decide on the dispatch route\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F023",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8891,
+      "trace_name": "commit-keyed review fallback (amendment A1r3) the review rule still denies when an eligible blocker names a verified commit",
+      "root": "A-R08",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"the review rule still denies when an eligible blocker names a verified commit\"",
+      "source_line": 8943,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"the review rule still denies when an eligible blocker names a verified commit\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F024",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8918,
+      "trace_name": "commit-keyed review fallback (amendment A1r3) matching uses canonical refs and short refs stay refused at filing",
+      "root": "A-R08",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"matching uses canonical refs and short refs stay refused at filing\"",
+      "source_line": 8970,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"matching uses canonical refs and short refs stay refused at filing\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F025",
+      "file": "test/assignments_test.exs",
+      "failed_subject_line": 8944,
+      "trace_name": "attests returns every kind in timestamp and id order",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "attests returns every kind in timestamp and id order",
+      "source_line": 8996,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "attests returns every kind in timestamp and id order",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F026",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 97,
+      "trace_name": "a code review verdict without commit refs carries an FYI when filed",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "a code review verdict without commit refs carries an FYI when filed",
+      "source_line": 97,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "a code review verdict without commit refs carries an FYI when filed",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F027",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 113,
+      "trace_name": "a code completion whose clean review omits a verified commit refuses",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "a code completion whose clean review omits a verified commit is recorded with an FYI",
+      "source_anchor": "a code completion whose clean review omits a verified commit refuses",
+      "source_line": 113,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "a code completion whose clean review omits a verified commit refuses",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F028",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 150,
+      "trace_name": "a code completion without holder verification or independent review refuses",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "a code completion without holder verification or independent review lists each missing fact",
+      "source_anchor": "a code completion without holder verification or independent review refuses",
+      "source_line": 141,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "a code completion without holder verification or independent review refuses",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F029",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 165,
+      "trace_name": "a counted review without holder verification still refuses",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "a counted review without holder verification names only the missing verification",
+      "source_anchor": "a counted review without holder verification still refuses",
+      "source_line": 147,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "a counted review without holder verification still refuses",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F030",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 174,
+      "trace_name": "ignored review kinds do not qualify a verified completion",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "a verified completion names ignored review kinds and the counted vocabulary",
+      "source_anchor": "ignored review kinds do not qualify a verified completion",
+      "source_line": 154,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "ignored review kinds do not qualify a verified completion",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F031",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 204,
+      "trace_name": "ignored review diagnostics do not replace absent verification",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "ignored review diagnostics distinguish absent verification and a counted review",
+      "source_anchor": "ignored review diagnostics do not replace absent verification",
+      "source_line": 170,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "ignored review diagnostics do not replace absent verification",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F032",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 221,
+      "trace_name": "a code completion with full evidence carries no FYI",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "a code completion with full evidence carries no FYI",
+      "source_line": 178,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "a code completion with full evidence carries no FYI",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F033",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 262,
+      "trace_name": "a holder verification without commit refs refuses",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "a holder verification without commit refs is recorded with an FYI",
+      "source_anchor": "a holder verification without commit refs refuses",
+      "source_line": 219,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "a holder verification without commit refs refuses",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F034",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 426,
+      "trace_name": "a review pair that differs from the producer's latest verified verdict names what that verdict carries",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a review pair that differs from the producer's latest verified verdict names what that verdict carries",
+      "source_line": 366,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "a review pair that differs from the producer's latest verified verdict names what that verdict carries",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F035",
+      "file": "test/attest_fyi_test.exs",
+      "failed_subject_line": 468,
+      "trace_name": "an artifact outside the selected evidence route cannot replace commit refs",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "an artifact outside the selected evidence route is recorded unchecked with an FYI",
+      "source_anchor": "an artifact outside the selected evidence route cannot replace commit refs",
+      "source_line": 406,
+      "source_bindings": [
+        {
+          "path": "test/attest_fyi_test.exs",
+          "text": "an artifact outside the selected evidence route cannot replace commit refs",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F036",
+      "file": "test/change_socket_test.exs",
+      "failed_subject_line": 1029,
+      "trace_name": "heartbeat closes a device connection whose user was removed after auth",
+      "root": "A-R02",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "heartbeat closes a device connection whose user was removed after auth",
+      "source_line": 1029,
+      "source_bindings": [
+        {
+          "path": "test/change_socket_test.exs",
+          "text": "heartbeat closes a device connection whose user was removed after auth",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F037",
+      "file": "test/check_tier_test.exs",
+      "failed_subject_line": 37,
+      "trace_name": "fresh schema enforces verdict and lifecycle row consistency",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "fresh schema enforces verdict and lifecycle row consistency",
+      "source_line": 37,
+      "source_bindings": [
+        {
+          "path": "test/check_tier_test.exs",
+          "text": "fresh schema enforces verdict and lifecycle row consistency",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F038",
+      "file": "test/check_tier_test.exs",
+      "failed_subject_line": 118,
+      "trace_name": "producer-card verdict path accepts sessions and users, validates last, and never closes",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "producer-card verdict path accepts sessions and users, validates last, and never closes",
+      "source_line": 118,
+      "source_bindings": [
+        {
+          "path": "test/check_tier_test.exs",
+          "text": "producer-card verdict path accepts sessions and users, validates last, and never closes",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F039",
+      "file": "test/check_tier_test.exs",
+      "failed_subject_line": 222,
+      "trace_name": "attests query authorizes principals and orders every kind by ts then id",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "attests query authorizes principals and orders every kind by ts then id",
+      "source_line": 222,
+      "source_bindings": [
+        {
+          "path": "test/check_tier_test.exs",
+          "text": "attests query authorizes principals and orders every kind by ts then id",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F040",
+      "file": "test/check_tier_test.exs",
+      "failed_subject_line": 240,
+      "trace_name": "assignment facts distinguish unknown from empty and gate completion end to end",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "assignment facts distinguish unknown from empty and gate completion end to end",
+      "source_line": 240,
+      "source_bindings": [
+        {
+          "path": "test/check_tier_test.exs",
+          "text": "assignment facts distinguish unknown from empty and gate completion end to end",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F041",
+      "file": "test/claude_cli_readiness_test.exs",
+      "failed_subject_line": 123,
+      "trace_name": "Gateway refuses an obsolete CLI then starts ACP with the checked executable",
+      "root": "C-R5",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "Gateway refuses an obsolete CLI then starts ACP with the checked executable",
+      "source_line": 126,
+      "source_bindings": [
+        {
+          "path": "test/claude_cli_readiness_test.exs",
+          "text": "Gateway refuses an obsolete CLI then starts ACP with the checked executable",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F042",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 795,
+      "trace_name": "holder's dated CLI wake admits one exact assignment continuation",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "holder's dated CLI wake admits one exact assignment continuation",
+      "source_line": 795,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "holder's dated CLI wake admits one exact assignment continuation",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F043",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 1227,
+      "trace_name": "list passes through the scoped model catalog partial marker",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "list passes through the scoped model catalog partial marker",
+      "source_line": 1227,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "list passes through the scoped model catalog partial marker",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F044",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 1390,
+      "trace_name": "real CLI captures a file above 128 KiB and fetches identical bytes",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "real CLI captures a file above 128 KiB and fetches identical bytes",
+      "source_line": 1390,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "real CLI captures a file above 128 KiB and fetches identical bytes",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F045",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 1454,
+      "trace_name": "artifact file capture refuses an ambiguous relative path from a nested cwd",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "artifact file capture refuses an ambiguous relative path from a nested cwd",
+      "source_line": 1454,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "artifact file capture refuses an ambiguous relative path from a nested cwd",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F046",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 1485,
+      "trace_name": "artifact file capture refuses a sha mismatch before dispatch",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "artifact file capture refuses a sha mismatch before dispatch",
+      "source_line": 1485,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "artifact file capture refuses a sha mismatch before dispatch",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F047",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 1513,
+      "trace_name": "artifact file capture refuses conflicting content before dispatch",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "artifact file capture refuses conflicting content before dispatch",
+      "source_line": 1513,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "artifact file capture refuses conflicting content before dispatch",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F048",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 1538,
+      "trace_name": "artifact file capture clearly refuses missing and unreadable paths before dispatch",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "artifact file capture clearly refuses missing and unreadable paths before dispatch",
+      "source_line": 1538,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "artifact file capture clearly refuses missing and unreadable paths before dispatch",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F049",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 1571,
+      "trace_name": "real CLI streams large pins, deduplicates, and makes the capacity fallback explicit",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "real CLI streams large pins, deduplicates, and makes the capacity fallback explicit",
+      "source_line": 1571,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "real CLI streams large pins, deduplicates, and makes the capacity fallback explicit",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F050",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 2651,
+      "trace_name": "real CLI round-trips assign, dispatch, and attest through gateway handlers",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "real CLI round-trips assign, dispatch, and attest through gateway handlers",
+      "source_line": 2651,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "real CLI round-trips assign, dispatch, and attest through gateway handlers",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F051",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 3375,
+      "trace_name": "real CLI records missing code completion evidence as FYIs on a rule-free org",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "real CLI records missing code completion evidence as FYIs on a rule-free org",
+      "source_line": 3375,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "real CLI records missing code completion evidence as FYIs on a rule-free org",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F052",
+      "file": "test/cli_integration_test.exs",
+      "failed_subject_line": 4095,
+      "trace_name": "real CLI harklight-briefings-catchup retains the authenticated caller through the router",
+      "root": "C-R1",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "real CLI harklight-briefings-catchup retains the authenticated caller through the router",
+      "source_line": 4095,
+      "source_bindings": [
+        {
+          "path": "test/cli_integration_test.exs",
+          "text": "real CLI harklight-briefings-catchup retains the authenticated caller through the router",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F053",
+      "file": "test/client_e2e_test.exs",
+      "failed_subject_line": 1883,
+      "trace_name": "the sim client against a real gateway an oversized-context harness refusal reaches the posting client",
+      "root": "I16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"an oversized-context harness refusal reaches the posting client\"",
+      "source_line": 1883,
+      "source_bindings": [
+        {
+          "path": "test/client_e2e_test.exs",
+          "text": "test \"an oversized-context harness refusal reaches the posting client\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F054",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2858,
+      "trace_name": "c1-probe uses TOML and only refuses for Codex and Pi",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "c1-probe uses TOML and only refuses for Codex and Pi",
+      "source_line": 2874,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "c1-probe uses TOML and only refuses for Codex and Pi",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F055",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2862,
+      "trace_name": "c1 rail scope uses the current hook event cwd archetype",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "c1 rail scope uses the current hook event cwd archetype",
+      "source_line": 2878,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "c1 rail scope uses the current hook event cwd archetype",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F056",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2897,
+      "trace_name": "C1/compound-and-quote",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "test name do",
+      "source_line": 2911,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "test name do",
+          "occurrences": 3
+        },
+        {
+          "path": "test/conformance/c1_harness_gates/compound-and-quote.toml",
+          "text": "name = \"compound-and-quote\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F057",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2897,
+      "trace_name": "C1/no-git-checkout-discard",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "test name do",
+      "source_line": 2911,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "test name do",
+          "occurrences": 3
+        },
+        {
+          "path": "test/conformance/c1_harness_gates/no-git-checkout-discard.toml",
+          "text": "name = \"no-git-checkout-discard\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F058",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2897,
+      "trace_name": "C1/no-git-clean-force",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "test name do",
+      "source_line": 2911,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "test name do",
+          "occurrences": 3
+        },
+        {
+          "path": "test/conformance/c1_harness_gates/no-git-clean-force.toml",
+          "text": "name = \"no-git-clean-force\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F059",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2897,
+      "trace_name": "C1/no-git-reset-hard",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "test name do",
+      "source_line": 2911,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "test name do",
+          "occurrences": 3
+        },
+        {
+          "path": "test/conformance/c1_harness_gates/no-git-reset-hard.toml",
+          "text": "name = \"no-git-reset-hard\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F060",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2897,
+      "trace_name": "C1/no-git-restore",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "test name do",
+      "source_line": 2911,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "test name do",
+          "occurrences": 3
+        },
+        {
+          "path": "test/conformance/c1_harness_gates/no-git-restore.toml",
+          "text": "name = \"no-git-restore\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F061",
+      "file": "test/conformance_test.exs",
+      "failed_subject_line": 2897,
+      "trace_name": "C1/no-git-stash",
+      "root": "C-R2",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "test name do",
+      "source_line": 2911,
+      "source_bindings": [
+        {
+          "path": "test/conformance_test.exs",
+          "text": "test name do",
+          "occurrences": 3
+        },
+        {
+          "path": "test/conformance/c1_harness_gates/no-git-stash.toml",
+          "text": "name = \"no-git-stash\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F062",
+      "file": "test/coordinator_hold_decisions_test.exs",
+      "failed_subject_line": 196,
+      "trace_name": "Wait rules the request without a session or a probe and recovery leaves it ruled",
+      "root": "B-RC3",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "Wait rules the request without a session or a probe and recovery leaves it ruled",
+      "source_line": 198,
+      "source_bindings": [
+        {
+          "path": "test/coordinator_hold_decisions_test.exs",
+          "text": "Wait rules the request without a session or a probe and recovery leaves it ruled",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F063",
+      "file": "test/coordinator_hold_decisions_test.exs",
+      "failed_subject_line": 217,
+      "trace_name": "retry rules the held routes in place and a failed check is readable on the same request",
+      "root": "I04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "retry rules the held routes in place and a failed check is readable on the same request",
+      "source_line": 219,
+      "source_bindings": [
+        {
+          "path": "test/coordinator_hold_decisions_test.exs",
+          "text": "retry rules the held routes in place and a failed check is readable on the same request",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F064",
+      "file": "test/coordinator_hold_decisions_test.exs",
+      "failed_subject_line": 265,
+      "trace_name": "a scheduled retry survives scheduler restart and clears the hold after a successful probe",
+      "root": "I04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "a scheduled retry survives scheduler restart and clears the hold after a successful probe",
+      "source_line": 267,
+      "source_bindings": [
+        {
+          "path": "test/coordinator_hold_decisions_test.exs",
+          "text": "a scheduled retry survives scheduler restart and clears the hold after a successful probe",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F065",
+      "file": "test/coordinator_hold_decisions_test.exs",
+      "failed_subject_line": 352,
+      "trace_name": "one ruling covers each held incident and joins a check already running",
+      "root": "I04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "one ruling covers each held incident and joins a check already running",
+      "source_line": 354,
+      "source_bindings": [
+        {
+          "path": "test/coordinator_hold_decisions_test.exs",
+          "text": "one ruling covers each held incident and joins a check already running",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F066",
+      "file": "test/coordinator_hold_decisions_test.exs",
+      "failed_subject_line": 384,
+      "trace_name": "the supported retry ruling succeeds if the route recovered after filing",
+      "root": "I04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "the supported retry ruling succeeds if the route recovered after filing",
+      "source_line": 386,
+      "source_bindings": [
+        {
+          "path": "test/coordinator_hold_decisions_test.exs",
+          "text": "the supported retry ruling succeeds if the route recovered after filing",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F067",
+      "file": "test/credential_health_cli_test.exs",
+      "failed_subject_line": 85,
+      "trace_name": "standard client reaches the real health route for every credential class",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "standard client reaches the real health route for every credential class",
+      "source_line": 85,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_cli_test.exs",
+          "text": "standard client reaches the real health route for every credential class",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F068",
+      "file": "test/credential_health_cli_test.exs",
+      "failed_subject_line": 137,
+      "trace_name": "implicit binding compares two real gateways in one exchange",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "implicit binding compares two real gateways in one exchange",
+      "source_line": 137,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_cli_test.exs",
+          "text": "implicit binding compares two real gateways in one exchange",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F069",
+      "file": "test/credential_health_cli_test.exs",
+      "failed_subject_line": 158,
+      "trace_name": "validated server classes, implicit and explicit binding produce the exact public shape",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "validated server classes, implicit and explicit binding produce the exact public shape",
+      "source_line": 158,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_cli_test.exs",
+          "text": "validated server classes, implicit and explicit binding produce the exact public shape",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F070",
+      "file": "test/credential_health_cli_test.exs",
+      "failed_subject_line": 218,
+      "trace_name": "unavailable matrix has null server fields, one attempt and no redirect follow",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "unavailable matrix has null server fields, one attempt and no redirect follow",
+      "source_line": 218,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_cli_test.exs",
+          "text": "unavailable matrix has null server fields, one attempt and no redirect follow",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F071",
+      "file": "test/credential_health_cli_test.exs",
+      "failed_subject_line": 281,
+      "trace_name": "source classes and loopback refusal are explicit and credential absence sends no header",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "source classes and loopback refusal are explicit and credential absence sends no header",
+      "source_line": 281,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_cli_test.exs",
+          "text": "source classes and loopback refusal are explicit and credential absence sends no header",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F072",
+      "file": "test/credential_health_cli_test.exs",
+      "failed_subject_line": 388,
+      "trace_name": "actual loopback contact covers IPv6 and the bounded macOS 127.0.0.2 limitation",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "actual loopback contact covers IPv6 and the bounded macOS 127.0.0.2 limitation",
+      "source_line": 388,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_cli_test.exs",
+          "text": "actual loopback contact covers IPv6 and the bounded macOS 127.0.0.2 limitation",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F073",
+      "file": "test/credential_health_test.exs",
+      "failed_subject_line": 89,
+      "trace_name": "server classifies only organization and retained session credentials",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "server classifies only organization and retained session credentials",
+      "source_line": 89,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_test.exs",
+          "text": "server classifies only organization and retained session credentials",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F074",
+      "file": "test/credential_health_test.exs",
+      "failed_subject_line": 146,
+      "trace_name": "the global sliding limit precedes credential and database work",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "the global sliding limit precedes credential and database work",
+      "source_line": 146,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_test.exs",
+          "text": "the global sliding limit precedes credential and database work",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F075",
+      "file": "test/credential_health_test.exs",
+      "failed_subject_line": 179,
+      "trace_name": "malformed authorization and every CLI version-header shape remain read-only",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "malformed authorization and every CLI version-header shape remain read-only",
+      "source_line": 179,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_test.exs",
+          "text": "malformed authorization and every CLI version-header shape remain read-only",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F076",
+      "file": "test/credential_health_test.exs",
+      "failed_subject_line": 201,
+      "trace_name": "missing limiter and failed session lookup are schema-only unavailable results",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "missing limiter and failed session lookup are schema-only unavailable results",
+      "source_line": 201,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_test.exs",
+          "text": "missing limiter and failed session lookup are schema-only unavailable results",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F077",
+      "file": "test/credential_health_test.exs",
+      "failed_subject_line": 222,
+      "trace_name": "diagnostic acceptance and dropping cover terminal and read timing attempts",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "diagnostic acceptance and dropping cover terminal and read timing attempts",
+      "source_line": 222,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_test.exs",
+          "text": "diagnostic acceptance and dropping cover terminal and read timing attempts",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F078",
+      "file": "test/credential_health_test.exs",
+      "failed_subject_line": 269,
+      "trace_name": "health bypasses application rules, handlers, storage and firehose while dispatch proves them live",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "health bypasses application rules, handlers, storage and firehose while dispatch proves them live",
+      "source_line": 269,
+      "source_bindings": [
+        {
+          "path": "test/credential_health_test.exs",
+          "text": "health bypasses application rules, handlers, storage and firehose while dispatch proves them live",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F079",
+      "file": "test/device_lifecycle_user_creation_test.exs",
+      "failed_subject_line": 256,
+      "trace_name": "P15: a migration killed mid-transaction leaves nothing; the rerun denies once, the restart adds nothing",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "P15: a migration killed mid-transaction leaves nothing; the rerun denies once, the restart adds nothing",
+      "source_line": 259,
+      "source_bindings": [
+        {
+          "path": "test/device_lifecycle_user_creation_test.exs",
+          "text": "P15: a migration killed mid-transaction leaves nothing; the rerun denies once, the restart adds nothing",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F080",
+      "file": "test/device_lifecycle_user_creation_test.exs",
+      "failed_subject_line": 394,
+      "trace_name": "P16: the install receipt lists the denials in order; denied rows re-pair only by code",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "P16: the install receipt lists the denials in order; denied rows re-pair only by code",
+      "source_line": 397,
+      "source_bindings": [
+        {
+          "path": "test/device_lifecycle_user_creation_test.exs",
+          "text": "P16: the install receipt lists the denials in order; denied rows re-pair only by code",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F081",
+      "file": "test/distribution_bootstrap_test.exs",
+      "failed_subject_line": 55,
+      "trace_name": "admits one exact loopback install descriptor",
+      "root": "I03",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "admits one exact loopback install descriptor",
+      "source_line": 57,
+      "source_bindings": [
+        {
+          "path": "test/distribution_bootstrap_test.exs",
+          "text": "admits one exact loopback install descriptor",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F082",
+      "file": "test/distribution_bootstrap_test.exs",
+      "failed_subject_line": 68,
+      "trace_name": "refuses wrong schema, target node, or discovery port",
+      "root": "I03",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "refuses wrong schema, target node, or discovery port",
+      "source_line": 70,
+      "source_bindings": [
+        {
+          "path": "test/distribution_bootstrap_test.exs",
+          "text": "refuses wrong schema, target node, or discovery port",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F083",
+      "file": "test/distribution_bootstrap_test.exs",
+      "failed_subject_line": 94,
+      "trace_name": "refuses extra fields and paths outside the selected install",
+      "root": "I03",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "refuses extra fields and paths outside the selected install",
+      "source_line": 96,
+      "source_bindings": [
+        {
+          "path": "test/distribution_bootstrap_test.exs",
+          "text": "refuses extra fields and paths outside the selected install",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F084",
+      "file": "test/escalation_test.exs",
+      "failed_subject_line": 67,
+      "trace_name": "a non-owner principal without proof cannot rule an owner request",
+      "root": "B-RC3",
+      "class": "B",
+      "renamed_from": "non-owner operator ruling proceeds with owner warning",
+      "source_anchor": "a non-owner principal without proof cannot rule an owner request",
+      "source_line": 70,
+      "source_bindings": [
+        {
+          "path": "test/escalation_test.exs",
+          "text": "a non-owner principal without proof cannot rule an owner request",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F085",
+      "file": "test/file_effect_validation_port_test.exs",
+      "failed_subject_line": 540,
+      "trace_name": "a captured artifact does not replace code commit refs",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "a captured artifact does not replace code commit refs: the verdict carries an FYI",
+      "source_anchor": "a captured artifact does not replace code commit refs",
+      "source_line": 592,
+      "source_bindings": [
+        {
+          "path": "test/file_effect_validation_port_test.exs",
+          "text": "a captured artifact does not replace code commit refs",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F086",
+      "file": "test/file_effect_validation_port_test.exs",
+      "failed_subject_line": 665,
+      "trace_name": "verified requires exact artifact-only evidence and refuses bare or mismatched claims",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": "verified accepts artifact-only evidence without git refs and records an empty claim with an FYI",
+      "source_anchor": "verified requires exact artifact-only evidence and refuses bare or mismatched claims",
+      "source_line": 708,
+      "source_bindings": [
+        {
+          "path": "test/file_effect_validation_port_test.exs",
+          "text": "verified requires exact artifact-only evidence and refuses bare or mismatched claims",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F087",
+      "file": "test/file_effect_validation_port_test.exs",
+      "failed_subject_line": 784,
+      "trace_name": "verified filing binds exact captured evidence and inline metadata in one transaction",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": "verified filing binds captured evidence, inline metadata, and FYIs in one transaction",
+      "source_anchor": "verified filing binds exact captured evidence and inline metadata in one transaction",
+      "source_line": 814,
+      "source_bindings": [
+        {
+          "path": "test/file_effect_validation_port_test.exs",
+          "text": "verified filing binds exact captured evidence and inline metadata in one transaction",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F088",
+      "file": "test/gateway_test.exs",
+      "failed_subject_line": 40,
+      "trace_name": "handler registry preserves current verbs and rejects invalid effect bindings",
+      "root": "B-RC6",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "handler registry preserves current verbs and rejects invalid effect bindings",
+      "source_line": 40,
+      "source_bindings": [
+        {
+          "path": "test/gateway_test.exs",
+          "text": "handler registry preserves current verbs and rejects invalid effect bindings",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F089",
+      "file": "test/gateway_test.exs",
+      "failed_subject_line": 4095,
+      "trace_name": "rate limit keeps its durable park until the named explicit resume releases it once",
+      "root": "I07",
+      "class": "A",
+      "renamed_from": "rate limit opens a durable no-claim park and explicit resume releases it once",
+      "source_anchor": "rate limit keeps its durable park until the named explicit resume releases it once",
+      "source_line": 4097,
+      "source_bindings": [
+        {
+          "path": "test/gateway_test.exs",
+          "text": "rate limit keeps its durable park until the named explicit resume releases it once",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F090",
+      "file": "test/gateway_test.exs",
+      "failed_subject_line": 4430,
+      "trace_name": "a queued turn behind a park fence reads as held on the turn, and others do not",
+      "root": "I07",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "a queued turn behind a park fence reads as held on the turn, and others do not",
+      "source_line": 4458,
+      "source_bindings": [
+        {
+          "path": "test/gateway_test.exs",
+          "text": "a queued turn behind a park fence reads as held on the turn, and others do not",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F091",
+      "file": "test/gateway_test.exs",
+      "failed_subject_line": 4483,
+      "trace_name": "the opener can read a rate-limit hold and queued turns run after it clears",
+      "root": "I07",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "the opener can read a rate-limit hold and queued turns run after it clears",
+      "source_line": 4517,
+      "source_bindings": [
+        {
+          "path": "test/gateway_test.exs",
+          "text": "the opener can read a rate-limit hold and queued turns run after it clears",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F092",
+      "file": "test/gateway_test.exs",
+      "failed_subject_line": 7881,
+      "trace_name": "duplicate add-user returns a typed conflict",
+      "root": "B-RC3",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "duplicate add-user returns a typed conflict",
+      "source_line": 7921,
+      "source_bindings": [
+        {
+          "path": "test/gateway_test.exs",
+          "text": "duplicate add-user returns a typed conflict",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F093",
+      "file": "test/harklight_briefings_test.exs",
+      "failed_subject_line": 350,
+      "trace_name": "catchup excludes resolved requests and reports all remaining requests",
+      "root": "B-RC3",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "catchup excludes resolved requests and reports all remaining requests",
+      "source_line": 350,
+      "source_bindings": [
+        {
+          "path": "test/harklight_briefings_test.exs",
+          "text": "catchup excludes resolved requests and reports all remaining requests",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F094",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 2296,
+      "trace_name": "a genuine recovery cycle redelivers after a premature normal success",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "a genuine recovery cycle redelivers after a premature normal success",
+      "source_line": 2296,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "a genuine recovery cycle redelivers after a premature normal success",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F095",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4089,
+      "trace_name": "Codex usage-limit hold releases on its first successful recovery probe",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "Codex usage-limit hold releases on its first successful recovery probe",
+      "source_line": 4089,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "Codex usage-limit hold releases on its first successful recovery probe",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F096",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4274,
+      "trace_name": "a retry runs the real Codex check against a CLI that waits for end of input and releases the hold",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "a retry runs the real Codex check against a CLI that waits for end of input and releases the hold",
+      "source_line": 4274,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "a retry runs the real Codex check against a CLI that waits for end of input and releases the hold",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F097",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4357,
+      "trace_name": "operator retry reports provider limit and credential refusal without releasing the fence",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "operator retry reports provider limit and credential refusal without releasing the fence",
+      "source_line": 4357,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "operator retry reports provider limit and credential refusal without releasing the fence",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F098",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4428,
+      "trace_name": "recovery cycle records its checks and releases when the key's one probe route succeeds",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "recovery cycle records its checks and releases when the key's one probe route succeeds",
+      "source_line": 4428,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "recovery cycle records its checks and releases when the key's one probe route succeeds",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F099",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4688,
+      "trace_name": "eligible hold owns one durable due cycle without delivering an agent wake",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "eligible hold owns one durable due cycle without delivering an agent wake",
+      "source_line": 4688,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "eligible hold owns one durable due cycle without delivering an agent wake",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F100",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4736,
+      "trace_name": "recovery rail changes move one cycle and preserve the last cycle start",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "recovery rail changes move one cycle and preserve the last cycle start",
+      "source_line": 4736,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "recovery rail changes move one cycle and preserve the last cycle start",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F101",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4839,
+      "trace_name": "recovery scheduler delivers the persisted hold cycle without an agent wake",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "recovery scheduler delivers the persisted hold cycle without an agent wake",
+      "source_line": 4839,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "recovery scheduler delivers the persisted hold cycle without an agent wake",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F102",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 4983,
+      "trace_name": "resolution withdraws the hold cycle before its deadline",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "resolution withdraws the hold cycle before its deadline",
+      "source_line": 4983,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "resolution withdraws the hold cycle before its deadline",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F103",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 5036,
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step PR3 and PR5: an unknown reset is probed at open + 2 min, then 4, 8, 16, 32 min, then hourly, without output",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"PR3 and PR5: an unknown reset is probed at open + 2 min, then 4, 8, 16, 32 min, then hourly, without output\"",
+      "source_line": 5036,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "test \"PR3 and PR5: an unknown reset is probed at open + 2 min, then 4, 8, 16, 32 min, then hourly, without output\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F104",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 5064,
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step PR3: at most 24 automatic probes start on one key in any rolling 24 hours",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"PR3: at most 24 automatic probes start on one key in any rolling 24 hours\"",
+      "source_line": 5064,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "test \"PR3: at most 24 automatic probes start on one key in any rolling 24 hours\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F105",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 5087,
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step PR2: one probe per key per cycle, on the model of the incident's first failure",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"PR2: one probe per key per cycle, on the model of the incident's first failure\"",
+      "source_line": 5087,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "test \"PR2: one probe per key per cycle, on the model of the incident's first failure\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F106",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 5190,
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step C1: a probe release keeps the fence while a process is being parked; admission resumes, recorded, when it settles",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"C1: a probe release keeps the fence while a process is being parked; admission resumes, recorded, when it settles\"",
+      "source_line": 5190,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "test \"C1: a probe release keeps the fence while a process is being parked; admission resumes, recorded, when it settles\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F107",
+      "file": "test/harness_health_test.exs",
+      "failed_subject_line": 5265,
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step C2: after a probe release a pre-activity turn is redelivered once; a started turn never is",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"C2: after a probe release a pre-activity turn is redelivered once; a started turn never is\"",
+      "source_line": 5265,
+      "source_bindings": [
+        {
+          "path": "test/harness_health_test.exs",
+          "text": "test \"C2: after a probe release a pre-activity turn is redelivered once; a started turn never is\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F108",
+      "file": "test/harness_recovery_main_wake_test.exs",
+      "failed_subject_line": 111,
+      "trace_name": "selected release effect creates one notice per affected owner",
+      "root": "I05",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "selected release effect creates one notice per affected owner",
+      "source_line": 111,
+      "source_bindings": [
+        {
+          "path": "test/harness_recovery_main_wake_test.exs",
+          "text": "selected release effect creates one notice per affected owner",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F109",
+      "file": "test/harness_recovery_main_wake_test.exs",
+      "failed_subject_line": 562,
+      "trace_name": "one ordinary turn resolves two holds across routes while their hourly checks are due",
+      "root": "I04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "one ordinary turn resolves two holds across routes while their hourly checks are due",
+      "source_line": 573,
+      "source_bindings": [
+        {
+          "path": "test/harness_recovery_main_wake_test.exs",
+          "text": "one ordinary turn resolves two holds across routes while their hourly checks are due",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F110",
+      "file": "test/harness_recovery_main_wake_test.exs",
+      "failed_subject_line": 934,
+      "trace_name": "WI932 R7 release event admits one due-now Main notice per held owner",
+      "root": "I04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "WI932 R7 release event admits one due-now Main notice per held owner",
+      "source_line": 945,
+      "source_bindings": [
+        {
+          "path": "test/harness_recovery_main_wake_test.exs",
+          "text": "WI932 R7 release event admits one due-now Main notice per held owner",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F111",
+      "file": "test/job_trace_test.exs",
+      "failed_subject_line": 89,
+      "trace_name": "proofs 3-5: exact trace schema, review join, wake fact, authorization, and commit refs",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "proofs 3-5: exact trace schema, review join, wake fact, authorization, and commit refs",
+      "source_line": 89,
+      "source_bindings": [
+        {
+          "path": "test/job_trace_test.exs",
+          "text": "proofs 3-5: exact trace schema, review join, wake fact, authorization, and commit refs",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F112",
+      "file": "test/kungfu_projection_refusal_test.exs",
+      "failed_subject_line": 359,
+      "trace_name": "changes route upgrades on loopback and delivers raw and general subscribed notices",
+      "root": "B-RC4",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "changes route upgrades on loopback and delivers raw and general subscribed notices",
+      "source_line": 359,
+      "source_bindings": [
+        {
+          "path": "test/kungfu_projection_refusal_test.exs",
+          "text": "changes route upgrades on loopback and delivers raw and general subscribed notices",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F113",
+      "file": "test/kungfu_projection_refusal_test.exs",
+      "failed_subject_line": 436,
+      "trace_name": "device authentication does not require a session catalog",
+      "root": "B-RC4",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "device authentication does not require a session catalog",
+      "source_line": 436,
+      "source_bindings": [
+        {
+          "path": "test/kungfu_projection_refusal_test.exs",
+          "text": "device authentication does not require a session catalog",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F114",
+      "file": "test/kungfu_projection_refusal_test.exs",
+      "failed_subject_line": 474,
+      "trace_name": "ChangeSocket authenticates synthetic devices and validates subscription state",
+      "root": "B-RC4",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "ChangeSocket authenticates synthetic devices and validates subscription state",
+      "source_line": 474,
+      "source_bindings": [
+        {
+          "path": "test/kungfu_projection_refusal_test.exs",
+          "text": "ChangeSocket authenticates synthetic devices and validates subscription state",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F115",
+      "file": "test/late_ruling_handoff_test.exs",
+      "failed_subject_line": 421,
+      "trace_name": "a late receipt reaches the opener when the ruling result went elsewhere",
+      "root": "B-RC3",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "a late receipt reaches the opener when the ruling result went elsewhere",
+      "source_line": 421,
+      "source_bindings": [
+        {
+          "path": "test/late_ruling_handoff_test.exs",
+          "text": "a late receipt reaches the opener when the ruling result went elsewhere",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F116",
+      "file": "test/limit_fallback_test.exs",
+      "failed_subject_line": 173,
+      "trace_name": "claim hold and outcome the lane claims nothing while a hold stands and claims once it is released",
+      "root": "A-R14",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"the lane claims nothing while a hold stands and claims once it is released\"",
+      "source_line": 173,
+      "source_bindings": [
+        {
+          "path": "test/limit_fallback_test.exs",
+          "text": "test \"the lane claims nothing while a hold stands and claims once it is released\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F117",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 1598,
+      "trace_name": "priority and the reserved slot (v1.4 R3a, R3b, R7, T16-T21) T20: only the reserved Main uses the slot, even when it is empty; with a cap slot free it still takes the reserve",
+      "root": "I17",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"T20: only the reserved Main uses the slot, even when it is empty; with a cap slot free it still takes the reserve\"",
+      "source_line": 1600,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"T20: only the reserved Main uses the slot, even when it is empty; with a cap slot free it still takes the reserve\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F118",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 1639,
+      "trace_name": "priority and the reserved slot (v1.4 R3a, R3b, R7, T16-T21) T21 / L5.absent / L5.stale: only the founding user's Main has the slot; an admin's Main waits; with the founder gone the slot stays empty",
+      "root": "I17",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"T21 / L5.absent / L5.stale: only the founding user's Main has the slot; an admin's Main waits; with the founder gone the slot stays empty\"",
+      "source_line": 1641,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"T21 / L5.absent / L5.stale: only the founding user's Main has the slot; an admin's Main waits; with the founder gone the slot stays empty\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F119",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 3816,
+      "trace_name": "matrix N: stuck episodes (FS9) N1.absent (T30 b) / N2: a custody refusal held unbroken opens one episode, with exactly one owner alert and one Main notice",
+      "root": "C-R3",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"N1.absent (T30 b) / N2: a custody refusal held unbroken opens one episode, with exactly one owner alert and one Main notice\"",
+      "source_line": 3818,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"N1.absent (T30 b) / N2: a custody refusal held unbroken opens one episode, with exactly one owner alert and one Main notice\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F120",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 3881,
+      "trace_name": "matrix N: stuck episodes (FS9) N2.absent (T30 c): with owner alerts off, the Main notice still goes and no alert is made",
+      "root": "C-R3",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"N2.absent (T30 c): with owner alerts off, the Main notice still goes and no alert is made\"",
+      "source_line": 3883,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"N2.absent (T30 c): with owner alerts off, the Main notice still goes and no alert is made\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F121",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 3894,
+      "trace_name": "matrix N: stuck episodes (FS9) N2.unreadable / N2.partial / N2.timeout (T30 c): a broken or absent alert route is not alerts off: retried until made, once; one Main notice",
+      "root": "C-R3",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"N2.unreadable / N2.partial / N2.timeout (T30 c): a broken or absent alert route is not alerts off: retried until made, once; one Main notice\"",
+      "source_line": 3896,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"N2.unreadable / N2.partial / N2.timeout (T30 c): a broken or absent alert route is not alerts off: retried until made, once; one Main notice\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F122",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 4513,
+      "trace_name": "matrix N: the guard down (FS9, Watcher) N1.absent (T30 a): launches held because the guard is down for 15 minutes open one guard episode, with one alert and one Main notice; it ends when the guard answers",
+      "root": "C-R3",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"N1.absent (T30 a): launches held because the guard is down for 15 minutes open one guard episode, with one alert and one Main notice; it ends when the guard answers\"",
+      "source_line": 4515,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"N1.absent (T30 a): launches held because the guard is down for 15 minutes open one guard episode, with one alert and one Main notice; it ends when the guard answers\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F123",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 4719,
+      "trace_name": "T32 (FS3, FS8, FS9) T32: enforced switched to off, limits not all lifted, a pre-off survivor: off not applied and no bypass; the survivor keeps the replacement refused; one alert; root recovery clears the fence only on proof",
+      "root": "C-R3",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"T32: enforced switched to off, limits not all lifted, a pre-off survivor: off not applied and no bypass; the survivor keeps the replacement refused; one alert; root recovery clears the fence only on proof\"",
+      "source_line": 4721,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"T32: enforced switched to off, limits not all lifted, a pre-off survivor: off not applied and no bypass; the survivor keeps the replacement refused; one alert; root recovery clears the fence only on proof\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F124",
+      "file": "test/memory_guard_test.exs",
+      "failed_subject_line": 5747,
+      "trace_name": "sweep: failures never read as none (review class B3-B6) N2.stale (R2 sweep): an episode opened before a restart whose alert was never recorded is alerted after it",
+      "root": "C-R3",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"N2.stale (R2 sweep): an episode opened before a restart whose alert was never recorded is alerted after it\"",
+      "source_line": 5749,
+      "source_bindings": [
+        {
+          "path": "test/memory_guard_test.exs",
+          "text": "test \"N2.stale (R2 sweep): an episode opened before a restart whose alert was never recorded is alerted after it\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F125",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 75,
+      "trace_name": "receipt verification 1: an unreviewed evidence card verifies from a receipt and completes",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"1: an unreviewed evidence card verifies from a receipt and completes\"",
+      "source_line": 84,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"1: an unreviewed evidence card verifies from a receipt and completes\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F126",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 79,
+      "trace_name": "receipt verification 2: a receipt-verified live_mutation card is refused by the review rule until reviewed",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"2: a receipt-verified live_mutation card is refused by the review rule until reviewed\"",
+      "source_line": 88,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"2: a receipt-verified live_mutation card is refused by the review rule until reviewed\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F127",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 119,
+      "trace_name": "receipt verification 3: receipts are recorded and shown in submission order; a duplicate is refused",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"3: receipts are recorded and shown in submission order; a duplicate is refused\"",
+      "source_line": 128,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"3: receipts are recorded and shown in submission order; a duplicate is refused\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F128",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 158,
+      "trace_name": "receipt verification 4: every failing receipt is named and nothing is written",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"4: every failing receipt is named and nothing is written\"",
+      "source_line": 167,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"4: every failing receipt is named and nothing is written\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F129",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 164,
+      "trace_name": "receipts are producer evidence for operational cards only 5: code, non-holders, progress and review cards are not applicable",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"5: code, non-holders, progress and review cards are not applicable\"",
+      "source_line": 173,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"5: code, non-holders, progress and review cards are not applicable\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F130",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 218,
+      "trace_name": "receipts are producer evidence for operational cards only 6: operational cards need commits or receipts; declared files keep their outcomes",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"6: operational cards need commits or receipts; declared files keep their outcomes\"",
+      "source_line": 227,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"6: operational cards need commits or receipts; declared files keep their outcomes\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F131",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 278,
+      "trace_name": "no policy dependence 7: tests 1 and 4 hold in the replacement admission phase",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"7: tests 1 and 4 hold in the replacement admission phase\"",
+      "source_line": 292,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"7: tests 1 and 4 hold in the replacement admission phase\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F132",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 285,
+      "trace_name": "no policy dependence 7: an identity declaring attest-operational-evidence loads and changes nothing",
+      "root": "A-R05",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"7: an identity declaring attest-operational-evidence loads and changes nothing\"",
+      "source_line": 299,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"7: an identity declaring attest-operational-evidence loads and changes nothing\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F133",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 299,
+      "trace_name": "review is shown, never required by receipts 8: a review alone is not producer verification; same-item reviews show unlinked",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"8: a review alone is not producer verification; same-item reviews show unlinked\"",
+      "source_line": 313,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"8: a review alone is not producer verification; same-item reviews show unlinked\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F134",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 349,
+      "trace_name": "A2: policy cards verify from receipts T-P1: a receipt-verified policy card still needs its review to complete",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"T-P1: a receipt-verified policy card still needs its review to complete\"",
+      "source_line": 363,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-P1: a receipt-verified policy card still needs its review to complete\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F135",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 392,
+      "trace_name": "A2: policy cards verify from receipts T-P2: a policy card needs commits or receipts; only an artifact pair gets a hint",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"T-P2: a policy card needs commits or receipts; only an artifact pair gets a hint\"",
+      "source_line": 406,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-P2: a policy card needs commits or receipts; only an artifact pair gets a hint\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F136",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 397,
+      "trace_name": "A2: policy cards verify from receipts T-P3: every receipt failure on a policy card is named and nothing is written",
+      "root": "I01",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"T-P3: every receipt failure on a policy card is named and nothing is written\"",
+      "source_line": 411,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-P3: every receipt failure on a policy card is named and nothing is written\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F137",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 421,
+      "trace_name": "A2: policy cards verify from receipts T-P5: a policy card with declared files verifies from receipts; file outcomes hold",
+      "root": "A-R06",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"T-P5: a policy card with declared files verifies from receipts; file outcomes hold\"",
+      "source_line": 435,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-P5: a policy card with declared files verifies from receipts; file outcomes hold\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F138",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 446,
+      "trace_name": "A2: policy cards verify from receipts T-P (R8): policy outcomes hold in the replacement admission phase",
+      "root": "A-R06",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"T-P (R8): policy outcomes hold in the replacement admission phase\"",
+      "source_line": 465,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-P (R8): policy outcomes hold in the replacement admission phase\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F139",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 454,
+      "trace_name": "A2: policy cards verify from receipts T-P (R8): a declared attest-operational-evidence policy changes no policy outcome",
+      "root": "A-R05",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"T-P (R8): a declared attest-operational-evidence policy changes no policy outcome\"",
+      "source_line": 473,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-P (R8): a declared attest-operational-evidence policy changes no policy outcome\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F140",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 467,
+      "trace_name": "A2: policy cards verify from receipts T-U4: coordination and release cards keep their gates",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"T-U4: coordination and release cards keep their gates\"",
+      "source_line": 486,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-U4: coordination and release cards keep their gates\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F141",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 511,
+      "trace_name": "A2: policy cards verify from receipts T-U5: a review alone does not verify a policy card",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"T-U5: a review alone does not verify a policy card\"",
+      "source_line": 530,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-U5: a review alone does not verify a policy card\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F142",
+      "file": "test/operational_receipts_test.exs",
+      "failed_subject_line": 529,
+      "trace_name": "A2: policy cards verify from receipts T-U6: the refusal and the served manual name exactly the three kinds",
+      "root": "A-R04",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"T-U6: the refusal and the served manual name exactly the three kinds\"",
+      "source_line": 548,
+      "source_bindings": [
+        {
+          "path": "test/operational_receipts_test.exs",
+          "text": "test \"T-U6: the refusal and the served manual name exactly the three kinds\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F143",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 77,
+      "trace_name": "T1: a Codex usage-limit failure reaches Harklight from parked Main with no turn or wake",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T1: a Codex usage-limit failure reaches Harklight from parked Main with no turn or wake",
+      "source_line": 77,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T1: a Codex usage-limit failure reaches Harklight from parked Main with no turn or wake",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F144",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 294,
+      "trace_name": "T12: an uncertain send is settled by its own operation, never resent",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T12: an uncertain send is settled by its own operation, never resent",
+      "source_line": 294,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T12: an uncertain send is settled by its own operation, never resent",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F145",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 337,
+      "trace_name": "A3: an undelivered alert adopts a later commit of its own uncertain send",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "A3: an undelivered alert adopts a later commit of its own uncertain send",
+      "source_line": 337,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "A3: an undelivered alert adopts a later commit of its own uncertain send",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F146",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 368,
+      "trace_name": "T13: definite failures retry on schedule, then the alert is undelivered (send_fails)",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "test \"T13: definite failures retry on schedule, then the alert is undelivered (#{variant})\"",
+      "source_line": 368,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "test \"T13: definite failures retry on schedule, then the alert is undelivered (#{variant})\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F147",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 439,
+      "trace_name": "T14: the owner setting gates alerts and refuses unknown users by name",
+      "root": "A-R15",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "T14: the owner setting gates alerts and refuses unknown users by name",
+      "source_line": 439,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T14: the owner setting gates alerts and refuses unknown users by name",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F148",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 466,
+      "trace_name": "T14: a removed user is refused as the owner by name",
+      "root": "A-R15",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "T14: a removed user is refused as the owner by name",
+      "source_line": 466,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T14: a removed user is refused as the owner by name",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F149",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 483,
+      "trace_name": "T14: an owner removed after it was set gets no new alerts; its unsent ones are withdrawn as off",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T14: an owner removed after it was set gets no new alerts; its unsent ones are withdrawn as off",
+      "source_line": 483,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T14: an owner removed after it was set gets no new alerts; its unsent ones are withdrawn as off",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F150",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 544,
+      "trace_name": "T14: the stall threshold defaults to four hours and accepts only positive integers",
+      "root": "A-R15",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "T14: the stall threshold defaults to four hours and accepts only positive integers",
+      "source_line": 544,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T14: the stall threshold defaults to four hours and accepts only positive integers",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F151",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 566,
+      "trace_name": "T18: clearing the owner setting turns usage-limit alerts off, and setting it turns them on",
+      "root": "A-R15",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "T18: clearing the owner setting turns usage-limit alerts off, and setting it turns them on",
+      "source_line": 566,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T18: clearing the owner setting turns usage-limit alerts off, and setting it turns them on",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F152",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 691,
+      "trace_name": "T19: a changed owner withdraws or settles the old owner's alerts, never re-addressing them",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T19: a changed owner withdraws or settles the old owner's alerts, never re-addressing them",
+      "source_line": 691,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T19: a changed owner withdraws or settles the old owner's alerts, never re-addressing them",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F153",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 787,
+      "trace_name": "T20: an episode whose alert was withdrawn as off alerts once more after re-enable",
+      "root": "A-R15",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "T20: an episode whose alert was withdrawn as off alerts once more after re-enable",
+      "source_line": 787,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T20: an episode whose alert was withdrawn as off alerts once more after re-enable",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F154",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 843,
+      "trace_name": "T15: an alert created before a restart is sent once after it",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T15: an alert created before a restart is sent once after it",
+      "source_line": 843,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T15: an alert created before a restart is sent once after it",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F155",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 866,
+      "trace_name": "T15: a restart after an uncertain send settles the same operation",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T15: a restart after an uncertain send settles the same operation",
+      "source_line": 866,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T15: a restart after an uncertain send settles the same operation",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F156",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 929,
+      "trace_name": "T5: the process alerts at the predicted stall time with no further event",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T5: the process alerts at the predicted stall time with no further event",
+      "source_line": 929,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T5: the process alerts at the predicted stall time with no further event",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F157",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 955,
+      "trace_name": "S7: a stall that came due while the gateway was down alerts at boot",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "S7: a stall that came due while the gateway was down alerts at boot",
+      "source_line": 955,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "S7: a stall that came due while the gateway was down alerts at boot",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F158",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 971,
+      "trace_name": "S7: enabling the alert owner alerts an already-stalled item at once",
+      "root": "A-R15",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "S7: enabling the alert owner alerts an already-stalled item at once",
+      "source_line": 971,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "S7: enabling the alert owner alerts an already-stalled item at once",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F159",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 1144,
+      "trace_name": "T8: a stall alerts once across ten thresholds and restarts",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T8: a stall alerts once across ten thresholds and restarts",
+      "source_line": 1144,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T8: a stall alerts once across ten thresholds and restarts",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F160",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 1253,
+      "trace_name": "T11: a stall alert whose item moved before its retry is withdrawn, not sent",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T11: a stall alert whose item moved before its retry is withdrawn, not sent",
+      "source_line": 1253,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T11: a stall alert whose item moved before its retry is withdrawn, not sent",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F161",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 1335,
+      "trace_name": "T18: alerts off withdraw a failed stall alert and skip new stalls; re-enabling alerts each still-stalled item once",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T18: alerts off withdraw a failed stall alert and skip new stalls; re-enabling alerts each still-stalled item once",
+      "source_line": 1335,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T18: alerts off withdraw a failed stall alert and skip new stalls; re-enabling alerts each still-stalled item once",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F162",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 1417,
+      "trace_name": "T20: a stall alert withdrawn as off is alerted once more after re-enable; a stale one is not",
+      "root": "A-R15",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "T20: a stall alert withdrawn as off is alerted once more after re-enable; a stale one is not",
+      "source_line": 1417,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T20: a stall alert withdrawn as off is alerted once more after re-enable; a stale one is not",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F163",
+      "file": "test/owner_alerts_test.exs",
+      "failed_subject_line": 1500,
+      "trace_name": "T15: a stall alert created before a restart is sent once after it",
+      "root": "A-R16",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "T15: a stall alert created before a restart is sent once after it",
+      "source_line": 1500,
+      "source_bindings": [
+        {
+          "path": "test/owner_alerts_test.exs",
+          "text": "T15: a stall alert created before a restart is sent once after it",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F164",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 53,
+      "trace_name": "a Codex park with no reset that stands for 6 hours sends one blocker notice to the delivery owner and Main",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a Codex park with no reset that stands for 6 hours sends one blocker notice to the delivery owner and Main",
+      "source_line": 53,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "a Codex park with no reset that stands for 6 hours sends one blocker notice to the delivery owner and Main",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F165",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 193,
+      "trace_name": "an observed later success before 6 hours sends no notice",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "an observed later success before 6 hours sends no notice",
+      "source_line": 193,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "an observed later success before 6 hours sends no notice",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F166",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 232,
+      "trace_name": "a park released before 6 hours with the incident still open sends no notice",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a park released before 6 hours with the incident still open sends no notice",
+      "source_line": 232,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "a park released before 6 hours with the incident still open sends no notice",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F167",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 250,
+      "trace_name": "a fence completion that is not a named release keeps the park, and the notice still goes out",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a fence completion that is not a named release keeps the park, and the notice still goes out",
+      "source_line": 250,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "a fence completion that is not a named release keeps the park, and the notice still goes out",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F168",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 263,
+      "trace_name": "a re-park after a release before 6 hours is a new episode: no early notice, one at its own 6 hours",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a re-park after a release before 6 hours is a new episode: no early notice, one at its own 6 hours",
+      "source_line": 263,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "a re-park after a release before 6 hours is a new episode: no early notice, one at its own 6 hours",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F169",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 292,
+      "trace_name": "a re-park after the notice went out gets its own notice six hours later",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a re-park after the notice went out gets its own notice six hours later",
+      "source_line": 292,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "a re-park after the notice went out gets its own notice six hours later",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F170",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 321,
+      "trace_name": "after a named release, a close fence completes: nothing is stranded and nothing is sent",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "after a named release, a close fence completes: nothing is stranded and nothing is sent",
+      "source_line": 321,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "after a named release, a close fence completes: nothing is stranded and nothing is sent",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F171",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 339,
+      "trace_name": "a B4 re-park survives an adapter close and a boot reconcile, and is reported at its six hours",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a B4 re-park survives an adapter close and a boot reconcile, and is reported at its six hours",
+      "source_line": 339,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "a B4 re-park survives an adapter close and a boot reconcile, and is reported at its six hours",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F172",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 360,
+      "trace_name": "a re-park of the same incident and a retried consumer do not duplicate the notice",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "a re-park of the same incident and a retried consumer do not duplicate the notice",
+      "source_line": 360,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "a re-park of the same incident and a retried consumer do not duplicate the notice",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F173",
+      "file": "test/park_stranding_test.exs",
+      "failed_subject_line": 396,
+      "trace_name": "with no queued work under the park, only the affected owner's Main is told",
+      "root": "A-R13",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "with no queued work under the park, only the affected owner's Main is told",
+      "source_line": 396,
+      "source_bindings": [
+        {
+          "path": "test/park_stranding_test.exs",
+          "text": "with no queued work under the park, only the affected owner's Main is told",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F174",
+      "file": "test/people_messages_test.exs",
+      "failed_subject_line": 284,
+      "trace_name": "decision advice leaves the request open until its named decider answers",
+      "root": "I13",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "decision advice leaves the request open until its named decider answers",
+      "source_line": 284,
+      "source_bindings": [
+        {
+          "path": "test/people_messages_test.exs",
+          "text": "decision advice leaves the request open until its named decider answers",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F175",
+      "file": "test/published_schema_compatibility_test.exs",
+      "failed_subject_line": 11,
+      "trace_name": "published v7 database upgrades through ordinary startup and preserves actor constraints",
+      "root": "I08",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "published v7 database upgrades through ordinary startup and preserves actor constraints",
+      "source_line": 22,
+      "source_bindings": [
+        {
+          "path": "test/published_schema_compatibility_test.exs",
+          "text": "published v7 database upgrades through ordinary startup and preserves actor constraints",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F176",
+      "file": "test/rail_scope_rules_test.exs",
+      "failed_subject_line": 338,
+      "trace_name": "an org-written rule or statute without archetypes warns at load",
+      "root": "I10",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "an org-written rule or statute without archetypes warns at load",
+      "source_line": 338,
+      "source_bindings": [
+        {
+          "path": "test/rail_scope_rules_test.exs",
+          "text": "an org-written rule or statute without archetypes warns at load",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F177",
+      "file": "test/rate_limit_release_test.exs",
+      "failed_subject_line": 277,
+      "trace_name": "credential change moves an open usage-limit recovery cycle to now",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "credential change moves an open usage-limit recovery cycle to now",
+      "source_line": 277,
+      "source_bindings": [
+        {
+          "path": "test/rate_limit_release_test.exs",
+          "text": "credential change moves an open usage-limit recovery cycle to now",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F178",
+      "file": "test/rate_limit_release_test.exs",
+      "failed_subject_line": 306,
+      "trace_name": "an unresolved recovery cycle backs off after the two-minute first check",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "an unresolved recovery cycle backs off after the two-minute first check",
+      "source_line": 306,
+      "source_bindings": [
+        {
+          "path": "test/rate_limit_release_test.exs",
+          "text": "an unresolved recovery cycle backs off after the two-minute first check",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F179",
+      "file": "test/rate_limit_release_test.exs",
+      "failed_subject_line": 332,
+      "trace_name": "OpenAI credential change rechecks an open Codex usage-limit hold",
+      "root": "A-R12",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "OpenAI credential change rechecks an open Codex usage-limit hold",
+      "source_line": 332,
+      "source_bindings": [
+        {
+          "path": "test/rate_limit_release_test.exs",
+          "text": "OpenAI credential change rechecks an open Codex usage-limit hold",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F180",
+      "file": "test/rate_limit_release_test.exs",
+      "failed_subject_line": 615,
+      "trace_name": "B6: a committed OpenAI activation releases the parked Codex key with a record; Claude stays",
+      "root": "A-R12",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "B6: a committed OpenAI activation releases the parked Codex key with a record; Claude stays",
+      "source_line": 603,
+      "source_bindings": [
+        {
+          "path": "test/rate_limit_release_test.exs",
+          "text": "B6: a committed OpenAI activation releases the parked Codex key with a record; Claude stays",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F181",
+      "file": "test/rate_limit_release_test.exs",
+      "failed_subject_line": 704,
+      "trace_name": "B2: after a named release, close, shutdown and crash fences complete; only a limit met again re-parks and holds",
+      "root": "A-R12",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "B2: after a named release, close, shutdown and crash fences complete; only a limit met again re-parks and holds",
+      "source_line": 692,
+      "source_bindings": [
+        {
+          "path": "test/rate_limit_release_test.exs",
+          "text": "B2: after a named release, close, shutdown and crash fences complete; only a limit met again re-parks and holds",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F182",
+      "file": "test/release_fixture_upgrade_test.exs",
+      "failed_subject_line": 12,
+      "trace_name": "default boot preserves the predecessor without creating optional storage",
+      "root": "I09",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "default boot preserves the predecessor without creating optional storage",
+      "source_line": 16,
+      "source_bindings": [
+        {
+          "path": "test/release_fixture_upgrade_test.exs",
+          "text": "default boot preserves the predecessor without creating optional storage",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F183",
+      "file": "test/release_fixture_upgrade_test.exs",
+      "failed_subject_line": 52,
+      "trace_name": "killing first startup during the provider-account migration rolls back and can restart",
+      "root": "I09",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "killing first startup during the provider-account migration rolls back and can restart",
+      "source_line": 56,
+      "source_bindings": [
+        {
+          "path": "test/release_fixture_upgrade_test.exs",
+          "text": "killing first startup during the provider-account migration rolls back and can restart",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F184",
+      "file": "test/rest_core_detail_routes_test.exs",
+      "failed_subject_line": 4035,
+      "trace_name": "creator-scoped list reports only running turns attributed to its items",
+      "root": "I06",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "creator-scoped list reports only running turns attributed to its items",
+      "source_line": 4035,
+      "source_bindings": [
+        {
+          "path": "test/rest_core_detail_routes_test.exs",
+          "text": "creator-scoped list reports only running turns attributed to its items",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F185",
+      "file": "test/rest_read_connections_test.exs",
+      "failed_subject_line": 83,
+      "trace_name": "session history, detail and tool calls answer while the database writer is busy",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "session history, detail and tool calls answer while the database writer is busy",
+      "source_line": 99,
+      "source_bindings": [
+        {
+          "path": "test/rest_read_connections_test.exs",
+          "text": "session history, detail and tool calls answer while the database writer is busy",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F186",
+      "file": "test/rest_read_connections_test.exs",
+      "failed_subject_line": 145,
+      "trace_name": "the other REST read resources answer while the database writer is busy",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "the other REST read resources answer while the database writer is busy",
+      "source_line": 161,
+      "source_bindings": [
+        {
+          "path": "test/rest_read_connections_test.exs",
+          "text": "the other REST read resources answer while the database writer is busy",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F187",
+      "file": "test/rest_read_connections_test.exs",
+      "failed_subject_line": 207,
+      "trace_name": "bulk sequence query uses one indexed seek per session without scanning history",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "bulk sequence query uses one indexed seek per session without scanning history",
+      "source_line": 223,
+      "source_bindings": [
+        {
+          "path": "test/rest_read_connections_test.exs",
+          "text": "bulk sequence query uses one indexed seek per session without scanning history",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F188",
+      "file": "test/rest_read_connections_test.exs",
+      "failed_subject_line": 222,
+      "trace_name": "a read right after a committed write sees the write",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "a read right after a committed write sees the write",
+      "source_line": 238,
+      "source_bindings": [
+        {
+          "path": "test/rest_read_connections_test.exs",
+          "text": "a read right after a committed write sees the write",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F189",
+      "file": "test/rest_read_connections_test.exs",
+      "failed_subject_line": 236,
+      "trace_name": "a reader deadline returns a retryable HTTP 503",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "a reader deadline returns a retryable HTTP 503",
+      "source_line": 252,
+      "source_bindings": [
+        {
+          "path": "test/rest_read_connections_test.exs",
+          "text": "a reader deadline returns a retryable HTTP 503",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F190",
+      "file": "test/rest_read_connections_test.exs",
+      "failed_subject_line": 260,
+      "trace_name": "history pages preserve event ids, ordering and flags with cancellation members",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "history pages preserve event ids, ordering and flags with cancellation members",
+      "source_line": 276,
+      "source_bindings": [
+        {
+          "path": "test/rest_read_connections_test.exs",
+          "text": "history pages preserve event ids, ordering and flags with cancellation members",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F191",
+      "file": "test/rest_read_connections_test.exs",
+      "failed_subject_line": 310,
+      "trace_name": "history page scans cancellation rows at most once outside per-message subqueries",
+      "root": "B-RC2",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "history page scans cancellation rows at most once outside per-message subqueries",
+      "source_line": 326,
+      "source_bindings": [
+        {
+          "path": "test/rest_read_connections_test.exs",
+          "text": "history page scans cancellation rows at most once outside per-message subqueries",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F192",
+      "file": "test/row_reaction_policy_test.exs",
+      "failed_subject_line": 84,
+      "trace_name": "harness recovery defaults are seed-elected and limited to rate-limit-dead",
+      "root": "A-R11",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "harness recovery defaults are seed-elected and limited to rate-limit-dead",
+      "source_line": 84,
+      "source_bindings": [
+        {
+          "path": "test/row_reaction_policy_test.exs",
+          "text": "harness recovery defaults are seed-elected and limited to rate-limit-dead",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F193",
+      "file": "test/rules_builtin_default_test.exs",
+      "failed_subject_line": 147,
+      "trace_name": "a valid live policy with the notice's name keeps working and no built-in is added",
+      "root": "I10",
+      "class": "D",
+      "renamed_from": null,
+      "source_anchor": "test \"a valid live #{kind} with the notice's name keeps working and no built-in is added\"",
+      "source_line": 147,
+      "source_bindings": [
+        {
+          "path": "test/rules_builtin_default_test.exs",
+          "text": "test \"a valid live #{kind} with the notice's name keeps working and no built-in is added\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F194",
+      "file": "test/rules_test.exs",
+      "failed_subject_line": 144,
+      "trace_name": "unsupported purpose skips only its policy while sibling policy and verbs continue",
+      "root": "A-R09",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "unsupported purpose skips only its policy while sibling policy and verbs continue",
+      "source_line": 144,
+      "source_bindings": [
+        {
+          "path": "test/rules_test.exs",
+          "text": "unsupported purpose skips only its policy while sibling policy and verbs continue",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F195",
+      "file": "test/rules_test.exs",
+      "failed_subject_line": 189,
+      "trace_name": "non-string and missing purposes skip only their policies",
+      "root": "A-R09",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "non-string and missing purposes skip only their policies",
+      "source_line": 189,
+      "source_bindings": [
+        {
+          "path": "test/rules_test.exs",
+          "text": "non-string and missing purposes skip only their policies",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F196",
+      "file": "test/rules_test.exs",
+      "failed_subject_line": 782,
+      "trace_name": "zero rules still refuse code completion with missing evidence",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "zero rules still check code completion evidence and record each missing fact as an FYI",
+      "source_anchor": "zero rules still refuse code completion with missing evidence",
+      "source_line": 782,
+      "source_bindings": [
+        {
+          "path": "test/rules_test.exs",
+          "text": "zero rules still refuse code completion with missing evidence",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F197",
+      "file": "test/rules_test.exs",
+      "failed_subject_line": 1331,
+      "trace_name": "uncovered producer commits are named in the completion refusal",
+      "root": "A-R07",
+      "class": "D",
+      "renamed_from": "uncovered producer commits are named in the completion FYI",
+      "source_anchor": "uncovered producer commits are named in the completion refusal",
+      "source_line": 1322,
+      "source_bindings": [
+        {
+          "path": "test/rules_test.exs",
+          "text": "uncovered producer commits are named in the completion refusal",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F198",
+      "file": "test/rules_test.exs",
+      "failed_subject_line": 5394,
+      "trace_name": "producer verification binds its own artifact revision and states each binding difference as an FYI",
+      "root": "A-R10",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "producer verification binds its own artifact revision and states each binding difference as an FYI",
+      "source_line": 5380,
+      "source_bindings": [
+        {
+          "path": "test/rules_test.exs",
+          "text": "producer verification binds its own artifact revision and states each binding difference as an FYI",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F199",
+      "file": "test/rules_test.exs",
+      "failed_subject_line": 5506,
+      "trace_name": "artifact revisions bind their producer, review verdict, and predicate candidate, stating mismatches as FYIs",
+      "root": "A-R10",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "artifact revisions bind their producer, review verdict, and predicate candidate, stating mismatches as FYIs",
+      "source_line": 5493,
+      "source_bindings": [
+        {
+          "path": "test/rules_test.exs",
+          "text": "artifact revisions bind their producer, review verdict, and predicate candidate, stating mismatches as FYIs",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F200",
+      "file": "test/schema_shape_test.exs",
+      "failed_subject_line": 896,
+      "trace_name": "the row-driven-rules predecessor scopes legacy facts without rewriting wake history",
+      "root": "I02",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "the row-driven-rules predecessor scopes legacy facts without rewriting wake history",
+      "source_line": 896,
+      "source_bindings": [
+        {
+          "path": "test/schema_shape_test.exs",
+          "text": "the row-driven-rules predecessor scopes legacy facts without rewriting wake history",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F201",
+      "file": "test/socket_test.exs",
+      "failed_subject_line": 186,
+      "trace_name": "a work-state connection authenticated before its user is removed is fenced",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "a work-state connection authenticated before its user is removed is fenced",
+      "source_line": 186,
+      "source_bindings": [
+        {
+          "path": "test/socket_test.exs",
+          "text": "a work-state connection authenticated before its user is removed is fenced",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F202",
+      "file": "test/socket_test.exs",
+      "failed_subject_line": 525,
+      "trace_name": "chat subscription rejects retired client typing and stream_read operations",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "chat subscription rejects retired client typing and stream_read operations",
+      "source_line": 528,
+      "source_bindings": [
+        {
+          "path": "test/socket_test.exs",
+          "text": "chat subscription rejects retired client typing and stream_read operations",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F203",
+      "file": "test/socket_test.exs",
+      "failed_subject_line": 1031,
+      "trace_name": "personal Main chooses a free global label without changing stable keys",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "personal Main chooses a free global label without changing stable keys",
+      "source_line": 1034,
+      "source_bindings": [
+        {
+          "path": "test/socket_test.exs",
+          "text": "personal Main chooses a free global label without changing stable keys",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F204",
+      "file": "test/socket_test.exs",
+      "failed_subject_line": 1094,
+      "trace_name": "personal Main allocation failure ends auth without creating or registering a session",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "personal Main allocation failure ends auth without creating or registering a session",
+      "source_line": 1097,
+      "source_bindings": [
+        {
+          "path": "test/socket_test.exs",
+          "text": "personal Main allocation failure ends auth without creating or registering a session",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F205",
+      "file": "test/socket_test.exs",
+      "failed_subject_line": 1139,
+      "trace_name": "a removal committed after the device lookup refuses auth with no seed or registration",
+      "root": "A-R01",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "a removal committed after the device lookup refuses auth with no seed or registration",
+      "source_line": 1142,
+      "source_bindings": [
+        {
+          "path": "test/socket_test.exs",
+          "text": "a removal committed after the device lookup refuses auth with no seed or registration",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F206",
+      "file": "test/supervision_test.exs",
+      "failed_subject_line": 159,
+      "trace_name": "no idle wake for a session or a standing card on any path the ladder used",
+      "root": "I11",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "no idle wake for a session or a standing card on any path the ladder used",
+      "source_line": 159,
+      "source_bindings": [
+        {
+          "path": "test/supervision_test.exs",
+          "text": "no idle wake for a session or a standing card on any path the ladder used",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F207",
+      "file": "test/terminal_credential_migration_test.exs",
+      "failed_subject_line": 50,
+      "trace_name": "exact settlement successor is additive, replay-safe, and infers no incident",
+      "root": "I12",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "exact settlement successor is additive, replay-safe, and infers no incident",
+      "source_line": 50,
+      "source_bindings": [
+        {
+          "path": "test/terminal_credential_migration_test.exs",
+          "text": "exact settlement successor is additive, replay-safe, and infers no incident",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F208",
+      "file": "test/test_case_test.exs",
+      "failed_subject_line": 55,
+      "trace_name": "all synchronous test modules use the global-state case template",
+      "root": "C-R4",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "all synchronous test modules use the global-state case template",
+      "source_line": 55,
+      "source_bindings": [
+        {
+          "path": "test/test_case_test.exs",
+          "text": "all synchronous test modules use the global-state case template",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F209",
+      "file": "test/test_isolation_test.exs",
+      "failed_subject_line": 1252,
+      "trace_name": "Step 2 R3: the memory-containment retained claim R3-T1 and R3-T3: a valid pair becomes the claim, leaves the OS environment and reaches no nested run",
+      "root": "I15",
+      "class": "C",
+      "renamed_from": null,
+      "source_anchor": "test \"R3-T1 and R3-T3: a valid pair becomes the claim, leaves the OS environment and reaches no nested run\"",
+      "source_line": 1264,
+      "source_bindings": [
+        {
+          "path": "test/test_isolation_test.exs",
+          "text": "test \"R3-T1 and R3-T3: a valid pair becomes the claim, leaves the OS environment and reaches no nested run\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F210",
+      "file": "test/test_isolation_test.exs",
+      "failed_subject_line": 1295,
+      "trace_name": "Step 2 R3: the memory-containment retained claim R3-T2: every malformed combination refuses at config time, naming the variable and no value",
+      "root": "I14",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "test \"R3-T2: every malformed combination refuses at config time, naming the variable and no value\"",
+      "source_line": 1307,
+      "source_bindings": [
+        {
+          "path": "test/test_isolation_test.exs",
+          "text": "test \"R3-T2: every malformed combination refuses at config time, naming the variable and no value\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F211",
+      "file": "test/tool_calls_test.exs",
+      "failed_subject_line": 727,
+      "trace_name": "upgrades the named migration while preserving message rows and sequence high water",
+      "root": "I02",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "upgrades the named migration while preserving message rows and sequence high water",
+      "source_line": 729,
+      "source_bindings": [
+        {
+          "path": "test/tool_calls_test.exs",
+          "text": "upgrades the named migration while preserving message rows and sequence high water",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F212",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 428,
+      "trace_name": "K9: revoke, deny and user removal stop an open device socket before any command",
+      "root": "B-RC5",
+      "class": "A",
+      "renamed_from": null,
+      "source_anchor": "K9: revoke, deny and user removal stop an open device socket before any command",
+      "source_line": 429,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "K9: revoke, deny and user removal stop an open device socket before any command",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F213",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 481,
+      "trace_name": "B1: an internal call naming George's device without its credential proof is refused",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "B1: an internal call naming George's device without its credential proof is refused",
+      "source_line": 482,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "B1: an internal call naming George's device without its credential proof is refused",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F214",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 572,
+      "trace_name": "B1: an internal call naming Main without Main's credential proof cannot rule",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "B1: an internal call naming Main without Main's credential proof cannot rule",
+      "source_line": 573,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "B1: an internal call naming Main without Main's credential proof cannot rule",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F215",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 609,
+      "trace_name": "K13: the owner's device rules by command and on dispatch; others are refused",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "K13: the owner's device rules by command and on dispatch; others are refused",
+      "source_line": 610,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "K13: the owner's device rules by command and on dispatch; others are refused",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F216",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 658,
+      "trace_name": "K14: the raiser cannot rule its own request, Main included",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "K14: the raiser cannot rule its own request, Main included",
+      "source_line": 659,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "K14: the raiser cannot rule its own request, Main included",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F217",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 678,
+      "trace_name": "K15: Main records a quoted delegation only when the rationale names the request",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "K15: Main records a quoted delegation only when the rationale names the request",
+      "source_line": 679,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "K15: Main records a quoted delegation only when the rationale names the request",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F218",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 726,
+      "trace_name": "K16: every other ruler is refused and the request stays open",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "K16: every other ruler is refused and the request stays open",
+      "source_line": 727,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "K16: every other ruler is refused and the request stays open",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F219",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 760,
+      "trace_name": "K17: operator-withdraw by the raiser is unchanged",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "K17: operator-withdraw by the raiser is unchanged",
+      "source_line": 761,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "K17: operator-withdraw by the raiser is unchanged",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "F220",
+      "file": "test/user_authenticated_grants_test.exs",
+      "failed_subject_line": 777,
+      "trace_name": "K18: the migration adds only the new fields; a restart keeps device commands working",
+      "root": "B-RC1",
+      "class": "B",
+      "renamed_from": null,
+      "source_anchor": "K18: the migration adds only the new fields; a restart keeps device commands working",
+      "source_line": 778,
+      "source_bindings": [
+        {
+          "path": "test/user_authenticated_grants_test.exs",
+          "text": "K18: the migration adds only the new fields; a restart keeps device commands working",
+          "occurrences": 1
+        }
+      ]
+    }
+  ],
+  "completion_notice_controls": [
+    {
+      "id": "CN001",
+      "file": "test/assignments_test.exs",
+      "trace_name": "terminal notice delivery composition completion sends one source-linked batch turn to an idle opener and replay stays coalesced",
+      "source_anchor": "test \"#{kind} sends one source-linked batch turn to an idle opener and replay stays coalesced\"",
+      "kind": "cardinality-and-retry",
+      "source_line": 1639,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "test \"#{kind} sends one source-linked batch turn to an idle opener and replay stays coalesced\"",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "CN002",
+      "file": "test/assignments_test.exs",
+      "trace_name": "terminal notification atomic admission conflicting persisted payload or immutable relation refuses without mutation",
+      "source_anchor": "conflicting persisted payload or immutable relation refuses without mutation",
+      "kind": "conflict-negative",
+      "source_line": 1455,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "conflicting persisted payload or immutable relation refuses without mutation",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "CN003",
+      "file": "test/assignments_test.exs",
+      "trace_name": "terminal notification atomic admission wake insert storage refusal rolls back completion",
+      "source_anchor": "wake insert storage refusal rolls back completion",
+      "kind": "rollback-negative",
+      "source_line": 1607,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "wake insert storage refusal rolls back completion",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "id": "CN004",
+      "file": "test/assignments_test.exs",
+      "trace_name": "terminal notification atomic admission replay preserves an already fired wake rather than rearming it",
+      "source_anchor": "replay preserves an already fired wake rather than rearming it",
+      "kind": "no-duplicate-negative",
+      "source_line": 1476,
+      "source_bindings": [
+        {
+          "path": "test/assignments_test.exs",
+          "text": "replay preserves an already fired wake rather than rearming it",
+          "occurrences": 1
+        }
+      ]
+    }
+  ]
+}
