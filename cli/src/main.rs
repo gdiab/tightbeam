@@ -31,6 +31,8 @@ mod session_connect;
 mod session_rail_scope;
 mod setup;
 mod skills;
+#[cfg(test)]
+mod test_isolation;
 mod transcript;
 mod transport_receipt;
 mod users;
