@@ -276,7 +276,9 @@ defmodule Tightbeam.RateLimitReleaseTest do
 
   test "credential change moves an open usage-limit recovery cycle to now", %{db: db} do
     now = System.system_time(:millisecond)
-    error = reset_error(now + 3_600_000)
+    # Companion v1.6 PR1: an open hold with no declared reset is probed. A
+    # pending declared-reset wake deliberately suppresses recovery probing.
+    error = %{@error | "message" => "You've hit your usage limit"}
     fail_turn(db, "k1", error)
     fail_turn(db, "k2", error)
 
@@ -304,17 +306,22 @@ defmodule Tightbeam.RateLimitReleaseTest do
   end
 
   test "an unresolved recovery cycle backs off after the two-minute first check", %{db: db} do
-    opened_at = System.system_time(:millisecond)
+    error = %{@error | "message" => "You've hit your usage limit"}
+    fail_turn(db, "k1", error)
+    fail_turn(db, "k2", error)
 
-    {incident, _wake} =
-      observe_reset(db, "backoff", reset_error(opened_at + 3_600_000), opened_at)
+    assert {:ok, [[incident_id, opened_at]]} =
+             DB.query(
+               db,
+               "SELECT id,openedAt FROM harness_health_incidents WHERE state='open' AND failureClass='rate-limit-dead'"
+             )
 
     first_due = opened_at + 120_000
 
     assert [%{"hold_id" => hold_id, "cycle_id" => cycle_id}] =
              RecoverySchedule.fire_due(db, first_due)
 
-    assert hold_id == incident.id
+    assert hold_id == incident_id
 
     assert {:ok, :ok} =
              DB.transaction(db, fn txn ->
@@ -612,7 +619,7 @@ defmodule Tightbeam.RateLimitReleaseTest do
     assert HarnessProcess.parked?(db, @codex_key)
     assert HarnessProcess.parked?(db, @key)
 
-    assert :ok = Tightbeam.Gateway.credential_present_hook(db, "testhost").(:openai)
+    assert :ok = Tightbeam.Gateway.credential_activation_hook(db, "testhost").(:openai)
 
     refute HarnessProcess.parked?(db, @codex_key)
 

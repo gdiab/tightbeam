@@ -4694,7 +4694,7 @@ defmodule Tightbeam.HarnessHealthTest do
                authoritative(first, "rate-limit-dead", 100, "recovery-schedule-open")
              )
 
-    assert {:ok, [[cycle_id, due_at, "pending", 120_000, hold_id]]} =
+    assert {:ok, [[cycle_id, due_at, "pending", 3_600_000, hold_id]]} =
              DB.query(
                ctx.db,
                "SELECT cycleId,dueAt,status,intervalMs,holdId FROM harness_health_recovery_schedules WHERE holdId=?1",

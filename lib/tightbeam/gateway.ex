@@ -517,6 +517,7 @@ defmodule Tightbeam.Gateway do
           publish_credential_sessions(db, captured, transition)
         end,
         on_credential_present: credential_present_hook(db, machine),
+        on_activated: credential_activation_hook(db, machine),
         onboarding_lease_ms: config.onboarding_lease_ms,
         log_event: fn kind, subject, detail ->
           Tightbeam.EventLog.lifecycle(db, kind, subject, detail)
@@ -528,6 +529,32 @@ defmodule Tightbeam.Gateway do
       id: {Tightbeam.Credentials, machine},
       start: {Tightbeam.Credentials, :start_link, [opts]}
     }
+  end
+
+  @doc """
+  Quota companion v1.2 B6: a committed credential activation for `provider`
+  on `machine` is a recorded release (cause `credential_replacement`) of the
+  quota park of each of that provider's harness keys on that machine. The
+  credential command carries no principal, so the actor is the credentials
+  process.
+  """
+  @spec credential_activation_hook(DB.server(), String.t()) :: (atom() -> :ok)
+  def credential_activation_hook(db, machine) do
+    fn provider ->
+      harnesses = Enum.map(harnesses_for_provider(provider), & &1.wire_name())
+
+      {:ok, _released} =
+        DB.transaction(db, fn txn ->
+          Tightbeam.QuotaRelease.credential_activated_in_txn(
+            txn,
+            harnesses,
+            machine,
+            "process:credentials"
+          )
+        end)
+
+      :ok
+    end
   end
 
   @doc """

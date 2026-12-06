@@ -47,7 +47,7 @@ Do not file completion for unfulfilled work or treat a wake as the release.
 
 ## Operational receipt verification
 
-`live_mutation`, `evidence` and `policy` assignments may verify completed work
+`--effect-kind live_mutation`, `evidence` or `policy` assignments may verify completed work
 without repository commits by citing captured artifacts as receipts on the
 holder's `verified` verdict. Use `--receipt <artifactId>:<sha256>` for each
 receipt. The artifact must remain in custody, belong to the assignment's work
