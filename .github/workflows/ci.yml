@@ -351,11 +351,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = 'gdiab/tightbeam'
-          test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-96c8cfb9'
+          test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-adf8a9b5'
           [[ "$HARNESS_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$HARNESS_SHA" = "$GITHUB_SHA"
-          test "$CANDIDATE_SHA" = '96c8cfb933aa6dc14137f4f7ba9596aea29ae298'
-          test "$CANDIDATE_TREE" = 'd096c1d99e55cc73e7c0902201a177f460c8649e'
+          test "$CANDIDATE_SHA" = 'adf8a9b5e9814817e2e5f31d81ec72d2dc1cfcbd'
+          test "$CANDIDATE_TREE" = '31cf42f5abf03edbe5d02f8062aa05742943cda7'
           [[ "$PROFILE_SHA256" =~ ^[0-9a-f]{64}$ ]]
 
       - name: Check out the reviewed harness support commit
@@ -381,7 +381,7 @@ jobs:
           PROFILE_SHA256: ${{ inputs.profile_sha256 }}
         run: |
           set -euo pipefail
-          profile='harness/.github/evidence/stage2-96c8cfb9-profile.json'
+          profile='harness/.github/evidence/stage2-adf8a9b5-profile.json'
           test "$(git -C harness rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C source rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
@@ -405,8 +405,10 @@ jobs:
           check_sha e919b47daacc296442a4ea8f210dc01e07ea8c9294bae3acfb3ab4a0e2e66742 source/native/tightbeam_native/Cargo.lock
           check_sha 80ea2488894845ef43410ce1c9bc94f1890f247a3806e45d7ce0307a71af35d8 source/native/topline_unicode/Cargo.lock
           check_sha cb7058bde5e063362d2b9539a9b358bf6366de0ef22e27ffab5cf17e1dba7694 source/test/fixtures/releases/0.1.17+5505.sql
+          check_sha 2023ef42ccb3abbda1475c281156953b3f4ac1f827b7d7807b828836c3192d8e harness/.github/evidence/row65-cli-output.patch
 
           python3 harness/.github/evidence/verify-stage2-profile.py verify "$profile" --source source
+          git -C source apply --unidiff-zero --check "$GITHUB_WORKSPACE/harness/.github/evidence/row65-cli-output.patch"
 
       - name: Verify the focused profile reader's static/unit contract
         run: python3 harness/.github/evidence/test_verify_stage2_profile.py
@@ -484,17 +486,54 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          profile='../harness/.github/evidence/stage2-96c8cfb9-profile.json'
+          profile='../harness/.github/evidence/stage2-adf8a9b5-profile.json'
           verifier='../harness/.github/evidence/verify-stage2-profile.py'
+          row65_patch='../harness/.github/evidence/row65-cli-output.patch'
           log="$RUNNER_TEMP/stage2-focused.log"
           mapfile -t paths < <(python3 "$verifier" paths "$profile")
           test "${#paths[@]}" -eq 47
+
+          # This assertion-only instrument is applied after exact candidate/profile
+          # admission. If row 65 still refuses, its synthetic CLI output is recorded
+          # in the hosted log and the run stops without candidate evidence credit.
+          git apply --unidiff-zero --check "$row65_patch"
+          git apply --unidiff-zero "$row65_patch"
 
           set +e
           scripts/test_sandbox.sh mix test --trace "${paths[@]}" 2>&1 | tee "$log"
           test_status=${PIPESTATUS[0]}
           set -e
           printf 'STAGE2_TEST_EXIT=%s\n' "$test_status" | tee -a "$log"
+
+          git apply --unidiff-zero --reverse --check "$row65_patch"
+          git apply --unidiff-zero --reverse "$row65_patch"
+          test -z "$(git status --porcelain --untracked-files=no)"
+
+          if [ "$test_status" -ne 0 ]; then
+            python3 - "$log" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          captures = re.findall(
+              r"(?m)^[ \t]*ROW65_CLI_OUTPUT_BEGIN[ \t]*$\n"
+              r"(.*?)^[ \t]*ROW65_CLI_OUTPUT_END[ \t]*$",
+              text,
+              re.DOTALL,
+          )
+          if len(captures) != 1 or not captures[0].strip():
+              raise SystemExit(
+                  "focused run failed without one nonempty row65 CLI output capture"
+              )
+          print("ROW65_STOP_AND_CLASSIFY_BEGIN")
+          print(captures[0])
+          print("ROW65_STOP_AND_CLASSIFY_END")
+          PY
+            echo '::error::Row 65 output captured for classification; candidate evidence remains refused.'
+            exit 1
+          fi
+
           python3 "$verifier" results "$profile" "$log"
 
   # THE DEPLOY ARTIFACT IS BUILT HERE, from the pushed SHA, by a machine nobody

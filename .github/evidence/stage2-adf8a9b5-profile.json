@@ -1,8 +1,8 @@
 {
   "schema": "tightbeam.stage2-focused-profile.v1",
   "candidate": {
-    "commit": "96c8cfb933aa6dc14137f4f7ba9596aea29ae298",
-    "tree": "d096c1d99e55cc73e7c0902201a177f460c8649e"
+    "commit": "adf8a9b5e9814817e2e5f31d81ec72d2dc1cfcbd",
+    "tree": "31cf42f5abf03edbe5d02f8062aa05742943cda7"
   },
   "failed_subject": {
     "commit": "bb00dc72e9327e4c11dfeede00672f1364abc68a",
@@ -2322,16 +2322,16 @@
       "id": "F097",
       "file": "test/harness_health_test.exs",
       "failed_subject_line": 4357,
-      "trace_name": "operator retry reports provider limit and credential refusal without releasing the fence",
+      "trace_name": "operator retry reports probe failure without exposing provider output or releasing the fence",
       "root": "A-R11",
       "class": "A",
-      "renamed_from": null,
-      "source_anchor": "operator retry reports provider limit and credential refusal without releasing the fence",
+      "renamed_from": "operator retry reports provider limit and credential refusal without releasing the fence",
+      "source_anchor": "operator retry reports probe failure without exposing provider output or releasing the fence",
       "source_line": 4357,
       "source_bindings": [
         {
           "path": "test/harness_health_test.exs",
-          "text": "operator retry reports provider limit and credential refusal without releasing the fence",
+          "text": "operator retry reports probe failure without exposing provider output or releasing the fence",
           "occurrences": 1
         }
       ]
