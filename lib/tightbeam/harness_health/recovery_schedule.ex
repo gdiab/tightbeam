@@ -178,7 +178,7 @@ defmodule Tightbeam.HarnessHealth.RecoverySchedule do
            "routes" => [_ | _] = routes
          } = hold <- Snapshot.harness_health_hold(txn, incident_id),
          {:ok, settings, _digest} <- policy() do
-      eligible?(hold, settings) and
+      eligible?(txn, hold, settings) and
         Enum.all?(routes, fn route ->
           Tightbeam.Harness.RecoveryProbe.supported_route?(route) and
             not is_nil(Tightbeam.Placement.host_in_txn(txn, "", route["host"]))
