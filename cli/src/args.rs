@@ -772,6 +772,31 @@ pub enum Command {
         user_id: String,
         admin: bool,
     },
+    ApproveDevice {
+        identity: Identity,
+        device_id: String,
+        user_id: Option<String>,
+    },
+    DenyDevice {
+        identity: Identity,
+        device_id: String,
+    },
+    RevokeDevice {
+        identity: Identity,
+        device_id: String,
+    },
+    PromoteUser {
+        identity: Identity,
+        user_id: String,
+        admin: bool,
+    },
+    RecoverAdmin {
+        user_id: String,
+    },
+    RootAdmin {
+        action: crate::device_recovery::RootAction,
+        user_id: String,
+    },
     ConfigGet {
         identity: Identity,
         setting: String,
@@ -1490,9 +1515,34 @@ COMMANDS:
       repository. This never asks an agent for a PAT.
 
   add-user <userId> [--admin]
-      Add a user, optionally as an admin. An existing admin may run this over
-      the ordinary gateway path. On an empty local org, the first user is
-      created directly and becomes admin by the existing cold-start rule.
+      Operator only: from an agent session or the organization credential the
+      gateway refuses it; George sends `/tightbeam add-user` from Clawline.
+      Add a user, optionally as an admin. On an empty local org, the first user
+      is created directly and becomes admin by the existing cold-start rule.
+  approve-device [--user <userId>]
+      Operator only: only an admin's paired device may issue a pairing code;
+      George sends `/tightbeam approve-device` from Clawline or Chat and enters
+      the code on the new device himself. Agents never send it, ask another
+      agent to, or enter a code.
+  recover-admin --user <userId>
+      Operator only: George's full-lockout recovery, on the gateway host with the
+      gateway stopped. It reads his recovery secret from the terminal and prints a
+      60-minute pairing code. Agents never run it, ask another agent to, or enter
+      a secret.
+  root-admin recovery-enroll|pairing-code --user <userId>
+      Operator only, last resort: run with sudo and George's own password, on the
+      gateway host with the gateway stopped. Enrols a recovery secret or issues a
+      60-minute pairing code, shown only on the terminal. From a paired device
+      George sends `/tightbeam recovery-enroll` or `/tightbeam approve-device`
+      instead. Agents never run it or send either command, ask another agent
+      to, or enter the code or secret it prints.
+  deny-device <deviceId>
+      Operator only: George sends `/tightbeam deny-device` from Clawline.
+  revoke-device <deviceId>
+      Operator only: George sends `/tightbeam revoke-device` from Clawline.
+  promote-user <userId> [--demote]
+      Operator only: George sends `/tightbeam promote-user` (or demote-user)
+      from Clawline.
   config get default-archetype|default-priority  read an organization default
   config set default-archetype <name>            set the default spawn archetype
   config set default-priority <0..8>              set the default card priority
@@ -1629,6 +1679,7 @@ const BOOLEAN_FLAGS: &[&str] = &[
     "clear-delivery-owner",
     "clear",
     "daemon-credential",
+    "demote",
     "dry-run",
     "help",
     "history",
@@ -4638,6 +4689,73 @@ fn parse_with_optional_catalog(
                 identity: identity(flags)?,
                 user_id,
                 admin: flags.contains_key("admin"),
+            })
+        }
+        // Core fix (A) C8: operator-only verbs. They reach the gateway like any
+        // other, which refuses every caller but an admin's paired device (C5).
+        "approve-device" => {
+            if parsed.positional.len() != 1 {
+                return Err("usage: tightbeam approve-device [--user <userId>]".to_owned());
+            }
+            Ok(Command::ApproveDevice {
+                identity: identity(flags)?,
+                device_id: String::new(),
+                user_id: nonempty(flags, "user"),
+            })
+        }
+        "deny-device" | "revoke-device" => {
+            let verb = parsed.positional[0].as_str();
+            if parsed.positional.len() != 2 {
+                return Err(format!("usage: tightbeam {verb} <deviceId>"));
+            }
+            let identity = identity(flags)?;
+            let device_id = parsed.positional[1].clone();
+            Ok(if verb == "deny-device" {
+                Command::DenyDevice {
+                    identity,
+                    device_id,
+                }
+            } else {
+                Command::RevokeDevice {
+                    identity,
+                    device_id,
+                }
+            })
+        }
+        // Stage 1 S1.2 and S1.5: George's offline recovery and root-shell commands on the
+        // gateway host. Agents never run them (S3).
+        "recover-admin" => {
+            let usage = "usage: tightbeam recover-admin --user <userId>";
+            if parsed.positional.len() != 1 {
+                return Err(usage.to_owned());
+            }
+            Ok(Command::RecoverAdmin {
+                user_id: nonempty(flags, "user").ok_or_else(|| usage.to_owned())?,
+            })
+        }
+        "root-admin" => {
+            let usage = "usage: tightbeam root-admin recovery-enroll|pairing-code --user <userId>";
+            let action = match parsed.positional.get(1).map(String::as_str) {
+                Some("recovery-enroll") => crate::device_recovery::RootAction::RecoveryEnroll,
+                Some("pairing-code") => crate::device_recovery::RootAction::PairingCode,
+                _ => return Err(usage.to_owned()),
+            };
+            if parsed.positional.len() != 2 {
+                return Err(usage.to_owned());
+            }
+            Ok(Command::RootAdmin {
+                action,
+                user_id: nonempty(flags, "user").ok_or_else(|| usage.to_owned())?,
+            })
+        }
+        "promote-user" => {
+            if parsed.positional.len() != 2 {
+                return Err("usage: tightbeam promote-user <userId> [--demote]".to_owned());
+            }
+            Ok(Command::PromoteUser {
+                identity: identity(flags)?,
+                user_id: parsed.positional[1].clone(),
+                admin: !flags.contains_key("demote"),
             })
         }
         "config" => parse_config(&parsed, flags),
@@ -7686,6 +7804,12 @@ mod tests {
                 "attests",
                 "check-attest",
                 "add-user",
+                "approve-device",
+                "deny-device",
+                "revoke-device",
+                "promote-user",
+                "recover-admin",
+                "root-admin",
                 "breathing",
                 "cancel-wake",
                 "condition",
@@ -9128,6 +9252,121 @@ mod tests {
         }
     }
 
+    /// Core fix (A) K10 / C8: the operator-only device and user verbs parse and go
+    /// through dispatch, where the gateway refuses every caller but an admin's
+    /// paired device; their help says operator only.
+    #[test]
+    fn operator_only_device_and_user_verbs_parse_to_their_requests() {
+        // Stage 1 S2.1: approval issues a code; no device id is named.
+        assert_eq!(
+            parse(strings(&["approve-device"])),
+            Ok(Command::ApproveDevice {
+                identity: Identity::Session,
+                device_id: String::new(),
+                user_id: None,
+            })
+        );
+        assert_eq!(
+            parse(strings(&["approve-device", "--user", "george"])),
+            Ok(Command::ApproveDevice {
+                identity: Identity::Session,
+                device_id: String::new(),
+                user_id: Some("george".to_owned()),
+            })
+        );
+        assert_eq!(
+            parse(strings(&["recover-admin", "--user", "george"])),
+            Ok(Command::RecoverAdmin {
+                user_id: "george".to_owned()
+            })
+        );
+        assert_eq!(
+            parse(strings(&["root-admin", "pairing-code", "--user", "george"])),
+            Ok(Command::RootAdmin {
+                action: crate::device_recovery::RootAction::PairingCode,
+                user_id: "george".to_owned()
+            })
+        );
+        for args in [
+            &["recover-admin"][..],
+            &["root-admin", "pairing-code"],
+            &["root-admin", "other", "--user", "george"],
+        ] {
+            assert!(
+                parse(strings(args))
+                    .unwrap_err()
+                    .starts_with("usage: tightbeam ")
+            );
+        }
+        assert_eq!(
+            parse(strings(&["deny-device", "dev_X"])),
+            Ok(Command::DenyDevice {
+                identity: Identity::Session,
+                device_id: "dev_X".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse(strings(&["revoke-device", "dev_X"])),
+            Ok(Command::RevokeDevice {
+                identity: Identity::Session,
+                device_id: "dev_X".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse(strings(&["promote-user", "guest"])),
+            Ok(Command::PromoteUser {
+                identity: Identity::Session,
+                user_id: "guest".to_owned(),
+                admin: true,
+            })
+        );
+        assert_eq!(
+            parse(strings(&["promote-user", "guest", "--demote"])),
+            Ok(Command::PromoteUser {
+                identity: Identity::Session,
+                user_id: "guest".to_owned(),
+                admin: false,
+            })
+        );
+        for args in [
+            &["approve-device", "a"][..],
+            &["deny-device"],
+            &["revoke-device", "a", "b"],
+            &["promote-user"],
+        ] {
+            assert!(
+                parse(strings(args))
+                    .unwrap_err()
+                    .starts_with("usage: tightbeam ")
+            );
+        }
+        for verb in [
+            "approve-device",
+            "deny-device",
+            "revoke-device",
+            "promote-user",
+            "add-user",
+            "recover-admin",
+            "root-admin",
+        ] {
+            let entry = render_command_help(None, verb).unwrap();
+            assert!(entry.contains("Operator only"), "{verb}: {entry}");
+        }
+        // Stage 1 P11 / S3: the help keeps the recovery and pairing acts with George.
+        for verb in ["approve-device", "recover-admin", "root-admin"] {
+            let entry = render_command_help(None, verb).unwrap();
+            let flat = entry.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(flat.contains("ask another agent to"), "{verb}: {entry}");
+        }
+        let root = render_command_help(None, "root-admin").unwrap();
+        let flat = root.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(flat.contains("`/tightbeam recovery-enroll`"), "{root}");
+        assert!(
+            flat.contains("Agents never run it or send either command"),
+            "{root}"
+        );
+    }
+
     #[test]
     fn commands_outside_cli_surface_v1_are_not_exposed() {
         for command in [
@@ -9147,10 +9386,6 @@ mod tests {
             "setup",
             "role",
             "kungfu-scaffold",
-            "approve-device",
-            "deny-device",
-            "revoke-device",
-            "promote-user",
         ] {
             assert!(
                 parse(strings(&[command]))

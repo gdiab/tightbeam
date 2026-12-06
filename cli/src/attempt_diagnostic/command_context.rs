@@ -51,7 +51,9 @@ impl CommandContext {
             IdentityCurrent
             | GithubAuthCheck { .. }
             | SessionConnect { .. }
-            | SessionDiagnose { .. } => {
+            | SessionDiagnose { .. }
+            | RecoverAdmin { .. }
+            | RootAdmin { .. } => {
                 return None;
             }
             Help => ("cli.help", Catalog),
@@ -177,6 +179,10 @@ impl CommandContext {
             IdentityApply { .. } => ("cli.identity_apply", DispatchPath),
             Onboard { .. } => ("cli.onboard", CatalogAndDispatch),
             AddUser { .. } => ("cli.add_user", DispatchPath),
+            ApproveDevice { .. } => ("cli.approve_device", DispatchPath),
+            DenyDevice { .. } => ("cli.deny_device", DispatchPath),
+            RevokeDevice { .. } => ("cli.revoke_device", DispatchPath),
+            PromoteUser { .. } => ("cli.promote_user", DispatchPath),
             ConfigGet { .. } => ("cli.config_get", DispatchPath),
             ConfigSet { .. } => ("cli.config_set", DispatchPath),
             HostEnvSet { .. } => ("cli.host_env_set", DispatchPath),
@@ -341,7 +347,11 @@ fn dispatch_effect(command: &Command) -> EffectContract {
         };
     }
     match command {
-        IdentityCurrent | GithubAuthCheck { .. } | SessionConnect { .. } => Unknown,
+        IdentityCurrent
+        | GithubAuthCheck { .. }
+        | SessionConnect { .. }
+        | RecoverAdmin { .. }
+        | RootAdmin { .. } => Unknown,
         PeopleMessage { verb, params } => match verb.as_str() {
             "people-status" | "people-collect" | "people-lookup" | "people-wait" => Read,
             "people-report" | "people-event" => WriteWithExistingIdempotency,
@@ -533,6 +543,10 @@ fn dispatch_effect(command: &Command) -> EffectContract {
         | SubtreeGuidanceWithdraw { .. }
         | Onboard { .. }
         | AddUser { .. }
+        | ApproveDevice { .. }
+        | DenyDevice { .. }
+        | RevokeDevice { .. }
+        | PromoteUser { .. }
         | ConfigSet { .. }
         | HostEnvSet { .. }
         | HostEnvUnset { .. }
