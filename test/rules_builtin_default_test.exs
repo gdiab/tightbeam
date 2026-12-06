@@ -141,6 +141,7 @@ defmodule Tightbeam.RulesBuiltinDefaultTest do
          archetypes = ["*"]
          name = "assignment-terminal-handoff"
          purpose = "attest-file-effect-evidence"
+         evidence_memento = "example/evidence"
          when = [{ fact = "assignment.effect_kind", op = "eq", value = "live_mutation" }]
          """}
       ] do
@@ -148,6 +149,17 @@ defmodule Tightbeam.RulesBuiltinDefaultTest do
          ctx do
       init_shape!(ctx.base, "0.1.15")
       File.mkdir_p!(Path.join(ctx.dir, "rules"))
+
+      if unquote(kind) == "policy" do
+        manifest = Path.join(ctx.dir, "kungfu/example/manifest.toml")
+        File.mkdir_p!(Path.dirname(manifest))
+
+        File.write!(
+          manifest,
+          "[[mementos]]\nname = \"evidence\"\nrecords = [\"attest\"]\nmany = true\n"
+        )
+      end
+
       File.write!(Path.join(ctx.dir, "rules/same-name.toml"), unquote(body))
 
       log =
