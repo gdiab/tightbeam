@@ -230,6 +230,26 @@ defmodule Tightbeam.PackagingTest do
     refute File.exists?(temporary)
   end
 
+  @tag :manifest_finalizer
+  test "stage1-v12 §6.3: an artifact carrying a root-admin test-seam CLI is refused and never finalized" do
+    temporary = artifact_fixture("0.1.6", "0.1.6", "0.1.6", payload: true, seam: true)
+    final = temporary <> ".final.tgz"
+
+    {output, status} =
+      Tightbeam.TestIsolation.run_script!(
+        "packaging/finalize-artifact.sh",
+        [temporary, final, "0.1.6"],
+        stderr_to_stdout: true
+      )
+
+    assert status == 1, output
+
+    assert output =~
+             "payload refused: the package carries a root-admin test-seam build of the CLI"
+
+    refute File.exists?(final)
+  end
+
   defp artifact_fixture(cli_version, gateway_version, manifest_version \\ "0.1.6", opts \\ []) do
     root = Path.join(System.tmp_dir!(), "tightbeam-package-#{System.unique_integer([:positive])}")
     File.mkdir_p!(root)
@@ -239,7 +259,9 @@ defmodule Tightbeam.PackagingTest do
     File.mkdir_p!(Path.join(package, "release/releases"))
 
     cli = Path.join(package, "bin/tightbeam")
-    File.write!(cli, "#!/bin/sh\necho #{cli_version}\n")
+    # A seam-built CLI carries its compiled-in marker (cli/src/device_recovery.rs).
+    seam = if opts[:seam], do: "# tightbeam-root-admin-test-seam\n", else: ""
+    File.write!(cli, "#!/bin/sh\n#{seam}echo #{cli_version}\n")
     File.chmod!(cli, 0o755)
 
     File.write!(

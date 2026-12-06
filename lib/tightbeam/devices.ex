@@ -54,7 +54,9 @@ defmodule Tightbeam.Devices do
   CREATE TABLE IF NOT EXISTS users (
     userId    TEXT PRIMARY KEY,
     isAdmin   INTEGER NOT NULL DEFAULT 0,
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL,
+    removedAt INTEGER,
+    removedBy TEXT CHECK ((removedAt IS NULL) = (removedBy IS NULL))
   );
   CREATE TABLE IF NOT EXISTS devices (
     deviceId    TEXT PRIMARY KEY,
