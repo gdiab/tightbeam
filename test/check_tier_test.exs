@@ -117,6 +117,8 @@ defmodule Tightbeam.CheckTierTest do
 
   test "producer-card verdict path accepts sessions and users, validates last, and never closes",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     assignment = assign(ctx)
 
     for principal <- [{:session, "reviewer"}, {:session, "holder"}, {:user, "flynn"}] do
