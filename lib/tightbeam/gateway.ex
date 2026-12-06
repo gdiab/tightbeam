@@ -8597,22 +8597,23 @@ defmodule Tightbeam.Gateway do
             config.base_dir |> Placement.hosts(gateway_db(config)) |> Map.keys() |> Enum.sort()
         }
 
-        result = %{
-          sessions: Enum.map(sessions, &inspect_session(db, &1)),
-          wakes: wakes,
-          recurring_wakes:
-            db
-            |> Tightbeam.CronWake.list_active()
-            |> Enum.filter(fn wake ->
-              MapSet.member?(keys, wake.session_key) or Wakes.sent_by?(wake, call[:principal])
-            end)
-            |> Enum.map(&Map.drop(&1, [:origin, :creator_session_key])),
-          roles: role_list_result(db).roles,
-          archetypes: org_shape.archetypes,
-          hosts: org_shape.hosts,
-          models: models
-        }
-        |> maybe_put(:modelCatalogPartial, partial)
+        result =
+          %{
+            sessions: Enum.map(sessions, &inspect_session(db, &1)),
+            wakes: wakes,
+            recurring_wakes:
+              db
+              |> Tightbeam.CronWake.list_active()
+              |> Enum.filter(fn wake ->
+                MapSet.member?(keys, wake.session_key) or Wakes.sent_by?(wake, call[:principal])
+              end)
+              |> Enum.map(&Map.drop(&1, [:origin, :creator_session_key])),
+            roles: role_list_result(db).roles,
+            archetypes: org_shape.archetypes,
+            hosts: org_shape.hosts,
+            models: models
+          }
+          |> maybe_put(:modelCatalogPartial, partial)
 
         result =
           if admin_caller?(db, call) do
