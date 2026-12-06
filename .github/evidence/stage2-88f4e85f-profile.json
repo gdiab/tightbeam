@@ -1,8 +1,8 @@
 {
   "schema": "tightbeam.stage2-focused-profile.v1",
   "candidate": {
-    "commit": "98cdd11c9403a8541ad332b9f2d0a30166a1bc50",
-    "tree": "04ac9aa2438e8d49669185fc4ed3003f208ba04a"
+    "commit": "88f4e85f36c1906fd7d0464d1d35cf9a102b2d9a",
+    "tree": "52371c399539830d7d3402fbc589e55d8a244597"
   },
   "failed_subject": {
     "commit": "bb00dc72e9327e4c11dfeede00672f1364abc68a",
@@ -2430,7 +2430,7 @@
       "id": "F103",
       "file": "test/harness_health_test.exs",
       "failed_subject_line": 5036,
-      "trace_name": "companion v1.6 \u00a77 on 0.1.16: probes and the one release step PR3 and PR5: an unknown reset is probed at open + 2 min, then 4, 8, 16, 32 min, then hourly, without output",
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step PR3 and PR5: an unknown reset is probed at open + 2 min, then 4, 8, 16, 32 min, then hourly, without output",
       "root": "A-R11",
       "class": "A",
       "renamed_from": null,
@@ -2448,7 +2448,7 @@
       "id": "F104",
       "file": "test/harness_health_test.exs",
       "failed_subject_line": 5064,
-      "trace_name": "companion v1.6 \u00a77 on 0.1.16: probes and the one release step PR3: at most 24 automatic probes start on one key in any rolling 24 hours",
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step PR3: at most 24 automatic probes start on one key in any rolling 24 hours",
       "root": "A-R11",
       "class": "A",
       "renamed_from": null,
@@ -2466,7 +2466,7 @@
       "id": "F105",
       "file": "test/harness_health_test.exs",
       "failed_subject_line": 5087,
-      "trace_name": "companion v1.6 \u00a77 on 0.1.16: probes and the one release step PR2: one probe per key per cycle, on the model of the incident's first failure",
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step PR2: one probe per key per cycle, on the model of the incident's first failure",
       "root": "A-R11",
       "class": "A",
       "renamed_from": null,
@@ -2484,7 +2484,7 @@
       "id": "F106",
       "file": "test/harness_health_test.exs",
       "failed_subject_line": 5190,
-      "trace_name": "companion v1.6 \u00a77 on 0.1.16: probes and the one release step C1: a probe release keeps the fence while a process is being parked; admission resumes, recorded, when it settles",
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step C1: a probe release keeps the fence while a process is being parked; admission resumes, recorded, when it settles",
       "root": "A-R11",
       "class": "A",
       "renamed_from": null,
@@ -2502,7 +2502,7 @@
       "id": "F107",
       "file": "test/harness_health_test.exs",
       "failed_subject_line": 5265,
-      "trace_name": "companion v1.6 \u00a77 on 0.1.16: probes and the one release step C2: after a probe release a pre-activity turn is redelivered once; a started turn never is",
+      "trace_name": "companion v1.6 §7 on 0.1.16: probes and the one release step C2: after a probe release a pre-activity turn is redelivered once; a started turn never is",
       "root": "A-R11",
       "class": "A",
       "renamed_from": null,
@@ -3281,7 +3281,7 @@
       "class": "A",
       "renamed_from": null,
       "source_anchor": "T14: the stall threshold defaults to four hours and accepts only positive integers",
-      "source_line": 545,
+      "source_line": 550,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3299,7 +3299,7 @@
       "class": "A",
       "renamed_from": null,
       "source_anchor": "T18: clearing the owner setting turns usage-limit alerts off, and setting it turns them on",
-      "source_line": 567,
+      "source_line": 572,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3317,7 +3317,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T19: a changed owner withdraws or settles the old owner's alerts, never re-addressing them",
-      "source_line": 694,
+      "source_line": 699,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3335,7 +3335,7 @@
       "class": "A",
       "renamed_from": null,
       "source_anchor": "T20: an episode whose alert was withdrawn as off alerts once more after re-enable",
-      "source_line": 793,
+      "source_line": 798,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3353,7 +3353,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T15: an alert created before a restart is sent once after it",
-      "source_line": 851,
+      "source_line": 856,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3371,7 +3371,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T15: a restart after an uncertain send settles the same operation",
-      "source_line": 875,
+      "source_line": 880,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3389,7 +3389,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T5: the process alerts at the predicted stall time with no further event",
-      "source_line": 939,
+      "source_line": 944,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3407,7 +3407,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "S7: a stall that came due while the gateway was down alerts at boot",
-      "source_line": 966,
+      "source_line": 971,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3425,7 +3425,7 @@
       "class": "A",
       "renamed_from": null,
       "source_anchor": "S7: enabling the alert owner alerts an already-stalled item at once",
-      "source_line": 983,
+      "source_line": 988,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3443,7 +3443,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T8: a stall alerts once across ten thresholds and restarts",
-      "source_line": 1157,
+      "source_line": 1162,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3461,7 +3461,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T11: a stall alert whose item moved before its retry is withdrawn, not sent",
-      "source_line": 1267,
+      "source_line": 1272,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3479,7 +3479,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T18: alerts off withdraw a failed stall alert and skip new stalls; re-enabling alerts each still-stalled item once",
-      "source_line": 1345,
+      "source_line": 1350,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3497,7 +3497,7 @@
       "class": "A",
       "renamed_from": null,
       "source_anchor": "T20: a stall alert withdrawn as off is alerted once more after re-enable; a stale one is not",
-      "source_line": 1429,
+      "source_line": 1434,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
@@ -3515,7 +3515,7 @@
       "class": "B",
       "renamed_from": null,
       "source_anchor": "T15: a stall alert created before a restart is sent once after it",
-      "source_line": 1514,
+      "source_line": 1519,
       "source_bindings": [
         {
           "path": "test/owner_alerts_test.exs",
