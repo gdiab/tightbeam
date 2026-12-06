@@ -1,8 +1,8 @@
 {
   "schema": "tightbeam.stage2-focused-profile.v1",
   "candidate": {
-    "commit": "3f945da5f7896fd02b72eb429473c5fa60b5e793",
-    "tree": "7c8ffa34731112c881380ab5ed7103839d94003e"
+    "commit": "98cdd11c9403a8541ad332b9f2d0a30166a1bc50",
+    "tree": "04ac9aa2438e8d49669185fc4ed3003f208ba04a"
   },
   "failed_subject": {
     "commit": "bb00dc72e9327e4c11dfeede00672f1364abc68a",

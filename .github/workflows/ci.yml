@@ -351,11 +351,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = 'gdiab/tightbeam'
-          test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-3f945da5'
+          test "$GITHUB_REF" = 'refs/heads/candidate/sirius-0117-stage2-focus-98cdd11c'
           [[ "$HARNESS_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$HARNESS_SHA" = "$GITHUB_SHA"
-          test "$CANDIDATE_SHA" = '3f945da5f7896fd02b72eb429473c5fa60b5e793'
-          test "$CANDIDATE_TREE" = '7c8ffa34731112c881380ab5ed7103839d94003e'
+          test "$CANDIDATE_SHA" = '98cdd11c9403a8541ad332b9f2d0a30166a1bc50'
+          test "$CANDIDATE_TREE" = '04ac9aa2438e8d49669185fc4ed3003f208ba04a'
           [[ "$PROFILE_SHA256" =~ ^[0-9a-f]{64}$ ]]
 
       - name: Check out the reviewed harness support commit
@@ -381,7 +381,7 @@ jobs:
           PROFILE_SHA256: ${{ inputs.profile_sha256 }}
         run: |
           set -euo pipefail
-          profile='harness/.github/evidence/stage2-3f945da5-profile.json'
+          profile='harness/.github/evidence/stage2-98cdd11c-profile.json'
           test "$(git -C harness rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C source rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
@@ -486,7 +486,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          profile='../harness/.github/evidence/stage2-3f945da5-profile.json'
+          profile='../harness/.github/evidence/stage2-98cdd11c-profile.json'
           verifier='../harness/.github/evidence/verify-stage2-profile.py'
           row65_patch='../harness/.github/evidence/row65-cli-output.patch'
           log="$RUNNER_TEMP/stage2-focused.log"
