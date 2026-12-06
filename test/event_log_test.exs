@@ -152,6 +152,40 @@ defmodule Tightbeam.EventLogTest do
     assert subject == "epoch:#{e3 - 1}"
   end
 
+  test "boot epochs: an older unstamped epoch is not reported again after a clean one", %{
+    db: db
+  } do
+    e1 = EventLog.boot(db)
+    e2 = EventLog.boot(db)
+    assert [%{kind: "dirty_exit", subject: first}] = EventLog.lifecycle_events(db)
+    assert first == "epoch:#{e1}"
+
+    :ok = EventLog.clean_shutdown(db, e2)
+    _e3 = EventLog.boot(db)
+
+    # e1 is still unstamped, but the epoch before this boot shut down cleanly.
+    assert [%{subject: ^first}] = EventLog.lifecycle_events(db)
+  end
+
+  test "boot epochs: with several historical epochs only the immediately previous one decides",
+       %{db: db} do
+    e1 = EventLog.boot(db)
+    e2 = EventLog.boot(db)
+    :ok = EventLog.clean_shutdown(db, e2)
+    e3 = EventLog.boot(db)
+    :ok = EventLog.clean_shutdown(db, e3)
+    e4 = EventLog.boot(db)
+
+    # e1 (unstamped) was reported once, at e2's boot; e2 and e3 shut down
+    # cleanly. e4 never stamps: the next boot reports e4, and only e4.
+    _e5 = EventLog.boot(db)
+
+    assert Enum.map(EventLog.lifecycle_events(db), & &1.subject) == [
+             "epoch:#{e1}",
+             "epoch:#{e4}"
+           ]
+  end
+
   test "lifecycle records are free-form kinds on their own table", %{db: db} do
     :ok = EventLog.lifecycle(db, "adapter_restart", "claude:default", "backoff=2s gen=3")
     assert [%{kind: "adapter_restart", subject: "claude:default"}] = EventLog.lifecycle_events(db)
