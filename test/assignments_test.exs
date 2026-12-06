@@ -8959,15 +8959,19 @@ defmodule Tightbeam.AssignmentsTest do
       covering_card = eligibility_review_card!(ctx, work_item.id, other_producer.id)
       eligibility_verdict!(ctx, "other-session", covering_card.id, "reviewed-clean", c.verified)
 
-      # The linked selection holds no clean review, so the rule itself decides,
-      # and the fallback refuses on the intersecting blocker.
+      # The linked selection holds no clean review, so the rule lets the
+      # commit-keyed fallback make the authoritative decision. The transaction
+      # then refuses on the intersecting blocker.
       assert [] == Assignments.qualifying_review_verdict_kinds(ctx.db, producer.id, "holder")
 
-      assert {:deny, %{rule: "completion-requires-review"}} =
-               Rules.evaluate(
-                 ctx.db,
-                 attest_call({:session, "holder"}, producer.id, "completion")
-               )
+      completion = attest_call({:session, "holder"}, producer.id, "completion")
+      assert :ok = Rules.evaluate(ctx.db, completion)
+
+      assert {:error, %{code: "inapplicable_code_evidence", message: message}} =
+               Dispatch.dispatch(ctx.db, ctx.handlers, completion)
+
+      assert message =~ "outstanding changes-requested"
+      assert message =~ (blocker_refs |> hd() |> Map.fetch!("commit"))
     end
 
     test "matching uses canonical refs and short refs stay refused at filing", ctx do

@@ -95,7 +95,8 @@ defmodule Tightbeam.OperationalReceiptsTest do
                verify(ctx, card, [receipt])
 
       assert {:error, refusal} = complete(ctx, card)
-      assert %{reason: "remedy_fired", rule: "completion-requires-review"} = refusal
+      assert %{reason: "remedy_fired", rule: rule} = refusal
+      assert String.ends_with?(rule, "completion-requires-review")
       refute inspect(refusal) =~ "operational_receipt"
       assert rule_text("completion-requires-review") =~ "review"
 
@@ -241,7 +242,7 @@ defmodule Tightbeam.OperationalReceiptsTest do
       # port of #618, PDO ruling A). An artifact pair on a non-file operational
       # card is therefore judged by that route, whose attribution check refuses
       # this work-item receipt, rather than refused with a receipt hint.
-      assert %{code: "operational_evidence_invalid"} =
+      assert %{code: "operational_evidence_unattributed"} =
                refused(attest(ctx, ctx.holder, artifact_pair(card, receipt)))
 
       assert attests(ctx, card) == []
@@ -264,18 +265,9 @@ defmodule Tightbeam.OperationalReceiptsTest do
         with_contract(contract, fn ->
           assert %{code: without_receipts} = refused(verify(ctx, filed, []))
 
-          assert without_receipts ==
-                   if(contract,
-                     do: "file_effect_evidence_policy_inactive",
-                     else: "invalid_commit_refs"
-                   )
+          assert without_receipts == "invalid_commit_refs"
 
-          expected =
-            if contract,
-              do: "policy_revision_unavailable",
-              else: "invalid_commit_refs"
-
-          assert %{code: ^expected} =
+          assert %{code: "invalid_commit_refs"} =
                    refused(attest(ctx, ctx.holder, artifact_pair(filed, receipt)))
         end)
       end
@@ -323,8 +315,8 @@ defmodule Tightbeam.OperationalReceiptsTest do
                  verdict_kind: "reviewed-clean"
                })
 
-      assert {:error, %{reason: "remedy_fired", rule: "completion-requires-verification"}} =
-               complete(ctx, card)
+      assert {:error, %{reason: "remedy_fired", rule: rule}} = complete(ctx, card)
+      assert String.ends_with?(rule, "completion-requires-verification")
 
       assert Enum.all?(attests(ctx, card), &(&1.verdictKind != "verified"))
 
@@ -367,8 +359,8 @@ defmodule Tightbeam.OperationalReceiptsTest do
 
       # Unverified and unreviewed, the shipped review rule answers first; T-U5
       # shows completion-requires-verification refusing once the review exists.
-      assert {:error, %{reason: "remedy_fired", rule: "completion-requires-review"}} =
-               complete(ctx, card)
+      assert {:error, %{reason: "remedy_fired", rule: initial_rule}} = complete(ctx, card)
+      assert String.ends_with?(initial_rule, "completion-requires-review")
 
       refute Map.has_key?(get(ctx, card), :operationalVerification)
 
@@ -376,7 +368,8 @@ defmodule Tightbeam.OperationalReceiptsTest do
                verify(ctx, card, [receipt])
 
       assert {:error, refusal} = complete(ctx, card)
-      assert %{reason: "remedy_fired", rule: "completion-requires-review"} = refusal
+      assert %{reason: "remedy_fired", rule: rule} = refusal
+      assert String.ends_with?(rule, "completion-requires-review")
       refute inspect(refusal) =~ "operational_receipt"
       assert rule_text("completion-requires-review") =~ "policy"
 
@@ -442,18 +435,9 @@ defmodule Tightbeam.OperationalReceiptsTest do
         with_contract(contract, fn ->
           assert %{code: without_receipts} = refused(verify(ctx, filed, []))
 
-          assert without_receipts ==
-                   if(contract,
-                     do: "file_effect_evidence_policy_inactive",
-                     else: "invalid_commit_refs"
-                   )
+          assert without_receipts == "invalid_commit_refs"
 
-          expected =
-            if contract,
-              do: "policy_revision_unavailable",
-              else: "invalid_commit_refs"
-
-          assert %{code: ^expected} =
+          assert %{code: "invalid_commit_refs"} =
                    refused(attest(ctx, ctx.holder, artifact_pair(filed, receipt)))
         end)
       end
@@ -501,7 +485,7 @@ defmodule Tightbeam.OperationalReceiptsTest do
             # 0.1.16's kept item 7 artifact route judges an artifact pair on any
             # non-file, non-code card (same adaptation as #618 test 6): still
             # refused, and still no receipts on these kinds.
-            assert %{code: "operational_evidence_invalid"} =
+            assert %{code: "operational_evidence_unattributed"} =
                      refused(attest(ctx, ctx.holder, artifact_pair(card, receipt)))
           end)
         end
@@ -521,8 +505,8 @@ defmodule Tightbeam.OperationalReceiptsTest do
             refute Map.has_key?(completed, :operationalVerification)
 
           "release" ->
-            assert {:error, %{reason: "remedy_fired", rule: "completion-requires-review"}} =
-                     complete(ctx, card)
+            assert {:error, %{reason: "remedy_fired", rule: rule}} = complete(ctx, card)
+            assert String.ends_with?(rule, "completion-requires-review")
         end
       end
     end
@@ -539,8 +523,8 @@ defmodule Tightbeam.OperationalReceiptsTest do
                  verdict_kind: "reviewed-clean"
                })
 
-      assert {:error, %{reason: "remedy_fired", rule: "completion-requires-verification"}} =
-               complete(ctx, card)
+      assert {:error, %{reason: "remedy_fired", rule: rule}} = complete(ctx, card)
+      assert String.ends_with?(rule, "completion-requires-verification")
 
       assert Enum.all?(attests(ctx, card), &(&1.verdictKind != "verified"))
     end
@@ -586,12 +570,7 @@ defmodule Tightbeam.OperationalReceiptsTest do
     # artifact pair on a non-file policy card is judged by that route, whose
     # attribution check refuses this work-item receipt, rather than refused with
     # a receipt hint.
-    expected =
-      if Rules.active_admission_contract("attest") == "legacy",
-        do: "operational_evidence_invalid",
-        else: "policy_revision_unavailable"
-
-    assert %{code: ^expected, message: judged} =
+    assert %{code: "operational_evidence_unattributed", message: judged} =
              refused(attest(ctx, ctx.holder, artifact_pair(card, receipt)))
 
     refute inspect({bare, judged}) =~ "non_file_operational_evidence_policy_inactive"
@@ -640,8 +619,8 @@ defmodule Tightbeam.OperationalReceiptsTest do
     card = card(ctx, item.id, "evidence")
     receipt = receipt(ctx, item.id)
 
-    assert {:error, %{reason: "remedy_fired", rule: "completion-requires-verification"}} =
-             complete(ctx, card)
+    assert {:error, %{reason: "remedy_fired", rule: rule}} = complete(ctx, card)
+    assert String.ends_with?(rule, "completion-requires-verification")
 
     refute Map.has_key?(get(ctx, card), :operationalVerification)
 
@@ -864,7 +843,9 @@ defmodule Tightbeam.OperationalReceiptsTest do
     })
   end
 
-  defp rule_text(name), do: Enum.find(Rules.effective_snapshot().rules, &(&1.name == name)).text
+  defp rule_text(name) do
+    Enum.find(Rules.effective_snapshot().rules, &String.ends_with?(&1.name, name)).text
+  end
 
   defp with_contract(nil, fun), do: fun.()
 

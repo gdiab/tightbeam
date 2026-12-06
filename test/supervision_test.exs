@@ -193,7 +193,7 @@ defmodule Tightbeam.SupervisionTest do
 
     assert is_binary(continuation.wake_id)
 
-    assert %{} =
+    assert {:accepted_in_txn, _event_id, %{canceled: true}} =
              handlers["wake"].(%{
                verb: "wake",
                origin: "agent:holder",

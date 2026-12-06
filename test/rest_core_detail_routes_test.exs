@@ -4165,6 +4165,8 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
       %{"repo" => "testhost:/tmp/core-detail", "commit" => String.duplicate("a", 40)}
     ]
 
+    reviewer = ensure_main_session(ctx.db, "core-detail-independent-reviewer")
+
     query!(
       ctx.db,
       "INSERT INTO attests(id,assignmentId,kind,verdictKind,bySession,commitRefs,ts) " <>
@@ -4185,7 +4187,7 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
       [
         "asg_core_detail_review",
         "Core detail evidence review",
-        "core-detail-independent-reviewer",
+        reviewer.session_key,
         creator,
         1,
         id,
@@ -4205,7 +4207,7 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
         "VALUES(?,'asg_core_detail_review','verdict','reviewed-clean',?,?,?)",
       [
         "att_core_detail_reviewed_clean",
-        "core-detail-independent-reviewer",
+        reviewer.session_key,
         JSON.encode!(commit_refs),
         2
       ]
