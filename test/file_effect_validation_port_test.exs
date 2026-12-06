@@ -813,6 +813,8 @@ defmodule Tightbeam.FileEffectValidationPortTest do
 
   test "verified filing binds exact captured evidence and inline metadata in one transaction",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     {:ok, _} =
       DB.query(
         ctx.db,

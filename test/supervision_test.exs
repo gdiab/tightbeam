@@ -52,6 +52,8 @@ defmodule Tightbeam.SupervisionTest do
   end
 
   test "assignment disposition and retirement continue without inactivity wakes", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     revoked = assign(ctx, "revoke without timer")
 
     assert %{state: "closed", outcome: "revoked"} =

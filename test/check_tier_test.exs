@@ -202,6 +202,8 @@ defmodule Tightbeam.CheckTierTest do
   end
 
   test "verdict and revoke serialized orderings preserve the no-post-closure invariant", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     revoked_first = assign(ctx, "revoked first")
     assert %{outcome: "revoked"} = revoke(ctx, revoked_first.id)
 
@@ -254,6 +256,7 @@ defmodule Tightbeam.CheckTierTest do
     """)
 
     Rules.load!(ctx.base_dir, Map.keys(ctx.handlers))
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
 
     assert {:error, %{code: "rule_denied", rule: "needs-tests"}} =
              Dispatch.dispatch(
@@ -450,6 +453,7 @@ defmodule Tightbeam.CheckTierTest do
     """)
 
     Rules.load!(ctx.base_dir, Map.keys(ctx.handlers))
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
 
     assert {:ok, %{assignment: %{state: "closed"}}} =
              Dispatch.dispatch(

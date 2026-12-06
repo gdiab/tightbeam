@@ -503,6 +503,8 @@ defmodule Tightbeam.LateRulingHandoffTest do
   end
 
   test "late ruling and successor refusals leave every mutation surface unchanged", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     source_item = work_item(ctx.db, ctx.opener.session_key, "refusal source")
 
     source =
@@ -615,6 +617,8 @@ defmodule Tightbeam.LateRulingHandoffTest do
   end
 
   test "receipt boundary is opaque and operational targets are singular", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     source_item = work_item(ctx.db, ctx.opener.session_key, "receipt source")
 
     source =

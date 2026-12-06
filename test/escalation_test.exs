@@ -1155,6 +1155,8 @@ defmodule Tightbeam.EscalationTest do
   end
 
   test "operator ask validates the linked assignment in the winning transaction", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     other = session(ctx.db, "other-holder", "other")
     insert_assignment!(ctx.db, "a-owned", ctx.raiser.session_key, "open")
     insert_assignment!(ctx.db, "a-foreign", other.session_key, "open")
@@ -1208,6 +1210,8 @@ defmodule Tightbeam.EscalationTest do
   end
 
   test "withdrawing an open agent request succeeds after its linked assignment closes", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     insert_assignment!(ctx.db, "a-withdraw-closed", ctx.raiser.session_key, "open")
 
     :ok =

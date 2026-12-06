@@ -1436,6 +1436,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "P3 review and artifact statutes deny before attest and allow after proof", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     :ok =
       DB.execute(ctx.db, "INSERT INTO users (userId,createdAt) VALUES ('flynn',1),('other',1)")
 
@@ -1643,6 +1645,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "shipped completion is recorded while a same-source independent review is pending", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     holder = engineering_session(ctx.db, "receipt-remedy-holder", "flynn", archetype: "coder")
 
     reviewer =
@@ -1792,6 +1796,8 @@ defmodule Tightbeam.RulesTest do
 
   test "changes-requested wakes and reopens the author card, then fresh completion and clean review close it",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     holder = engineering_session(ctx.db, "review-change-author", "flynn", archetype: "coder")
 
     reviewer =
@@ -1942,6 +1948,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "completion accepts a closed linked review of the exact integrated heads", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     holder = session(ctx.db, "integrated-subject-author", "flynn", archetype: "coder")
 
     reviewer =
@@ -2084,6 +2092,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "typed completion keeps code reviewed while receipt exemptions stay narrow", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     :ok =
       DB.execute(ctx.db, "INSERT INTO users (userId,createdAt) VALUES ('flynn',1),('reviewer',1)")
 
@@ -2358,6 +2368,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "refused operator ask does not publish a fabricated supersession", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     assert {:ok, _} =
              DB.query(
                ctx.db,
@@ -2669,6 +2681,8 @@ defmodule Tightbeam.RulesTest do
   end
 
   test "row-commit review-round and completed-fix facts use the subject work item", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     {:ok, _} =
       DB.query(ctx.db, "INSERT INTO users (userId, isAdmin, createdAt) VALUES ('flynn', 0, 1)")
 
@@ -4515,6 +4529,8 @@ defmodule Tightbeam.RulesTest do
 
   test "AC6a fourth review and fix rounds route through real assignment and attest commits",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     assert %{user_id: "flynn"} = Devices.add_user(ctx.db, "flynn", false)
     opener = engineering_session(ctx.db, Org.personal_session_key("flynn"), "flynn", kind: "main")
     fix_holder = engineering_session(ctx.db, "ac6a-round-fix-holder", "flynn", archetype: "coder")
@@ -4726,6 +4742,8 @@ defmodule Tightbeam.RulesTest do
 
   test "AC6a routes unassigned agent stretches to the item coordinator once and excludes human starts",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     assert %{user_id: "flynn"} = Devices.add_user(ctx.db, "flynn", false)
     # Core fix (A): flynn rules the stretch request from flynn's paired device.
     flynn_device = Tightbeam.TestDevices.paired!(ctx.db, "flynn")

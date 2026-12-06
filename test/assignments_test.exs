@@ -7934,6 +7934,7 @@ defmodule Tightbeam.AssignmentsTest do
 
     File.write!(Path.join(rules_dir, "engineering.toml"), completion_rules)
     Rules.load!(rules_base, Map.keys(ctx.handlers))
+    Tightbeam.TerminalReactionFixture.load_handoff!(rules_base, Map.keys(ctx.handlers))
     on_exit(fn -> File.rm_rf!(rules_base) end)
 
     qualified_coder =
@@ -8049,6 +8050,7 @@ defmodule Tightbeam.AssignmentsTest do
 
     File.write!(Path.join(rules_dir, "engineering.toml"), completion_rules)
     Rules.load!(rules_base, Map.keys(ctx.handlers))
+    Tightbeam.TerminalReactionFixture.load_handoff!(rules_base, Map.keys(ctx.handlers))
     on_exit(fn -> File.rm_rf!(rules_base) end)
 
     work_item = create_work_item(ctx, "linked review remains authoritative")
@@ -8912,7 +8914,8 @@ defmodule Tightbeam.AssignmentsTest do
 
     test "the review rule lets the fallback decide on the dispatch route", ctx do
       stub_eligibility_commit_refs!()
-      load_completion_review_rule!(ctx)
+      rules_base = load_completion_review_rule!(ctx)
+      Tightbeam.TerminalReactionFixture.load_handoff!(rules_base, Map.keys(ctx.handlers))
       c = eligibility_commits()
 
       for linked_adverse? <- [true, false] do
@@ -9621,6 +9624,7 @@ defmodule Tightbeam.AssignmentsTest do
     File.write!(Path.join(rules_dir, "engineering.toml"), completion_rules)
     Rules.load!(rules_base, Map.keys(ctx.handlers))
     on_exit(fn -> File.rm_rf!(rules_base) end)
+    rules_base
   end
 
   defp eligibility_commits do

@@ -316,6 +316,11 @@ defmodule Tightbeam.RestCoreDetailRoutesTest do
       false
     )
 
+    Tightbeam.TerminalReactionFixture.load_handoff!(
+      law,
+      Map.keys(Gateway.handlers(%{db: ctx.db}))
+    )
+
     call = %{
       verb: "revoke-assignment",
       origin: "user:flynn",

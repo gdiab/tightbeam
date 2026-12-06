@@ -176,6 +176,8 @@ defmodule Tightbeam.AttestFyiTest do
   end
 
   test "a code completion with full evidence carries no FYI", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     a = String.duplicate("a", 40)
 
     attest(ctx, ctx.reviewer, ctx.review, "verdict",
@@ -194,6 +196,8 @@ defmodule Tightbeam.AttestFyiTest do
 
   test "a completion after a standing blocked verdict names that verdict; a cleared one does not",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     blocked = attest(ctx, ctx.holder, ctx.evidence, "verdict", verdict_kind: "blocked")
     completion = attest(ctx, ctx.holder, ctx.evidence, "completion")
 
@@ -229,6 +233,8 @@ defmodule Tightbeam.AttestFyiTest do
 
   test "commit refs on attest kinds the completion checks do not read are recorded with an FYI",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     a = String.duplicate("a", 40)
 
     progress = attest(ctx, ctx.holder, ctx.code, "progress", note: "step", commit_refs: refs([a]))

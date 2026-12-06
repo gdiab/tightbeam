@@ -2762,6 +2762,8 @@ defmodule Tightbeam.GatewayTest do
 
   test "retire atomically cascades parent-last, interrupts assignments, and removes every wire",
        ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+
     case ConnRegistry.start_link(name: Tightbeam.ConnRegistry) do
       {:ok, _pid} -> :ok
       {:error, {:already_started, _pid}} -> :ok
@@ -3578,6 +3580,8 @@ defmodule Tightbeam.GatewayTest do
     config = gateway_config(ctx.catalog_base, ctx.db, 0)
     handlers = Gateway.handlers(config)
     assert [] = Rules.load!(ctx.catalog_base, Map.keys(handlers))
+    assert is_nil(Rules.reaction_policy("assignment-inactivity"))
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.catalog_base, Map.keys(handlers))
     assert is_nil(Rules.reaction_policy("assignment-inactivity"))
 
     owner = "test-owner"

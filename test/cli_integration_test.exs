@@ -356,6 +356,8 @@ defmodule Tightbeam.CliIntegrationTest do
   end
 
   test "session reparent crosses the real CLI wire and preserves assignment continuity", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     run = fn args ->
       Tightbeam.FixtureSession.cmd(ctx.binary, args, cd: ctx.workdir, stderr_to_stdout: true)
     end
@@ -897,6 +899,8 @@ defmodule Tightbeam.CliIntegrationTest do
   end
 
   test "manual obligation continuation examples register rows and deliver intact prompts", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     {help, 0} = Tightbeam.FixtureSession.cmd(ctx.binary, ["wake", "--help"], cd: ctx.workdir)
     assert help =~ "--after-turn"
     assert help =~ "--predicate"
@@ -2649,6 +2653,8 @@ defmodule Tightbeam.CliIntegrationTest do
   end
 
   test "real CLI round-trips assign, dispatch, and attest through gateway handlers", ctx do
+    Tightbeam.TerminalReactionFixture.load_handoff!(ctx.base_dir, Map.keys(ctx.handlers))
+
     {assigned, 0} =
       Tightbeam.FixtureSession.cmd(
         ctx.binary,

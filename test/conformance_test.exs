@@ -730,7 +730,7 @@ defmodule Tightbeam.ConformanceSupport do
     prepare_rule_base!(base, fixture)
     handlers = Gateway.handlers(%{})
     Archetypes.load!(base)
-    Rules.load!(base, Map.keys(handlers))
+    load_fixture_rules!(base, Map.keys(handlers), fixture)
 
     try do
       Enum.each(fixture["cases"], &run_rule_case(fixture, &1, handlers, base))
@@ -916,6 +916,10 @@ defmodule Tightbeam.ConformanceSupport do
   defp assert_fixture_world(_fixture, _kase, _db, _ids), do: :ok
 
   def run_handler_refusal_fixture(fixture) do
+    if terminal_handoff_fixture?(fixture) do
+      Tightbeam.TerminalReactionFixture.load_handoff!(Map.keys(Gateway.handlers(%{})))
+    end
+
     Enum.each(fixture["cases"], fn kase ->
       {db, pid} = memory_db!()
 
@@ -1031,7 +1035,7 @@ defmodule Tightbeam.ConformanceSupport do
     base = temp_dir!("conformance-decide")
     prepare_rule_base!(base, fixture)
     handlers = Gateway.handlers(%{})
-    Rules.load!(base, Map.keys(handlers))
+    load_fixture_rules!(base, Map.keys(handlers), fixture)
 
     try do
       Enum.each(fixture["cases"], fn kase ->
@@ -1073,7 +1077,7 @@ defmodule Tightbeam.ConformanceSupport do
   def run_remedy_episode_contract(%{"name" => "remedy-episode-idempotent"} = fixture) do
     base = temp_dir!("conformance-remedy-episode-matrix")
     prepare_rule_base!(base, fixture)
-    Rules.load!(base, Map.keys(Gateway.handlers(%{})))
+    load_fixture_rules!(base, Map.keys(Gateway.handlers(%{})), fixture)
 
     try do
       Enum.each(fixture["cases"], fn kase ->
@@ -1239,7 +1243,7 @@ defmodule Tightbeam.ConformanceSupport do
   defp run_aggregate_remedy_episode_contract(fixture) do
     base = temp_dir!("conformance-remedy-episode")
     prepare_rule_base!(base, fixture)
-    Rules.load!(base, Map.keys(Gateway.handlers(%{})))
+    load_fixture_rules!(base, Map.keys(Gateway.handlers(%{})), fixture)
     {db, pid} = memory_db!()
 
     try do
@@ -1720,10 +1724,28 @@ defmodule Tightbeam.ConformanceSupport do
     }
   end
 
+  defp load_fixture_rules!(base, verbs, fixture) do
+    if terminal_handoff_fixture?(fixture) do
+      Tightbeam.TerminalReactionFixture.load_handoff!(base, verbs)
+    else
+      Rules.load!(base, verbs)
+    end
+  end
+
+  defp terminal_handoff_fixture?(fixture) do
+    fixture["name"] in ~w(
+      declared-files-overlap
+      holder-verdict-wins
+      review-remedy-spawn
+      script-result-remedy
+      remedy-episode-idempotent
+    )
+  end
+
   defp run_dispatch_actor(fixture) do
     base = temp_dir!("conformance-dispatch-actor")
     prepare_rule_base!(base, fixture)
-    Rules.load!(base, Map.keys(Gateway.handlers(%{})))
+    load_fixture_rules!(base, Map.keys(Gateway.handlers(%{})), fixture)
 
     try do
       Enum.each(fixture["cases"], fn kase ->

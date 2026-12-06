@@ -23,6 +23,30 @@ defmodule Tightbeam.TerminalReactionFixture do
     root
   end
 
+  def load_handoff!(root, verbs) do
+    rules = Path.join(root, "identity/rules")
+    File.mkdir_p!(rules)
+
+    File.cp!(
+      Path.join(:code.priv_dir(:tightbeam), "seed/rules/row-reaction-handoff.toml"),
+      Path.join(rules, "row-reaction-handoff.toml")
+    )
+
+    Tightbeam.Rules.load!(root, verbs)
+    root
+  end
+
+  def load_handoff!(verbs) when is_list(verbs) do
+    root =
+      Path.join(
+        System.tmp_dir!(),
+        "tightbeam-terminal-handoff-#{System.unique_integer([:positive])}"
+      )
+
+    ExUnit.Callbacks.on_exit(fn -> File.rm_rf!(root) end)
+    load_handoff!(root, verbs)
+  end
+
   def load!(root, verbs) do
     law = Path.join(root, "terminal-law")
     rules = Path.join(law, "identity/rules")
