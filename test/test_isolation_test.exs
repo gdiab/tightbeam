@@ -275,8 +275,9 @@ defmodule Tightbeam.TestIsolationTest do
 
   # The preflight in a child VM that never loads test_helper.exs.
   @preflight_script ~S"""
-  [repo, scratch] = System.argv()
+  [repo, scratch | empty] = System.argv()
   if scratch != "", do: Application.put_env(:tightbeam, :test_suite_tmp, scratch)
+  for name <- empty, do: System.put_env(name, "")
   Tightbeam.TestSandboxPreflight.enforce!(repo)
   IO.puts("PREFLIGHT-PASSED")
   """
@@ -287,9 +288,14 @@ defmodule Tightbeam.TestIsolationTest do
     env =
       if List.keymember?(env, "HOME", 0), do: env, else: [{"HOME", scratch!("child-home")} | env]
 
+    # A port treats an empty value as unset (erlang:open_port/2 `{env, Env}`),
+    # so an empty variable is named here and set empty by the child itself.
+    {empty, env} = Enum.split_with(env, &match?({_name, ""}, &1))
+
     System.cmd(
       System.find_executable("elixir"),
-      paths ++ ["-e", @preflight_script, TestIsolation.repo(), scratch],
+      paths ++
+        ["-e", @preflight_script, TestIsolation.repo(), scratch | Enum.map(empty, &elem(&1, 0))],
       cd: cd,
       env: env,
       stderr_to_stdout: true
