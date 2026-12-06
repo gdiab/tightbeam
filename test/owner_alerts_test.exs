@@ -93,7 +93,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     assert count(db, "SELECT count(*) FROM wakes WHERE sessionKey=?1", [main]) == 0
 
     before = record_counts(db)
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     assert OwnerAlerts.deliver_due(db, now: alert.created_at, runner: runner) == 0
 
     assert_received {:harklight, ["send", "--prepare", "--op-id", op | _] = prepare}
@@ -301,9 +301,9 @@ defmodule Tightbeam.OwnerAlertsTest do
     markers = substrate_markers(db, main)
 
     runner =
-      runner(self(), fn
+      runner(db, self(), fn
         {:execute, op} -> unknown(op)
-        {:retry, op} -> committed(op, "retry")
+        {:retry, op} -> committed(db, op, "retry")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: alert.created_at, runner: runner) == 0
@@ -326,7 +326,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     refute_received {:harklight, _}
 
     assert OwnerAlerts.deliver_due(db, now: next, runner: runner) == 0
-    assert_received {:harklight, ["retry", "--op-id", ^op]}
+    assert_received {:harklight, ["retry", "--op-id", ^op, "--journal-id", "fixture-journal"]}
     refute_received {:harklight, _}
 
     assert count(db, "SELECT count(*) FROM harklight_send_operations") == 1
@@ -340,7 +340,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     [alert] = alerts(db)
 
     uncertain =
-      runner(self(), fn
+      runner(db, self(), fn
         {:execute, op} -> unknown(op)
         {:retry, op} -> unknown(op)
       end)
@@ -353,9 +353,9 @@ defmodule Tightbeam.OwnerAlertsTest do
     assert [%{state: "undelivered", op_id: ^op}] = alerts(db)
 
     # Boot recovery settles the pending send by its own op id.
-    committing = runner(self(), fn {:retry, op} -> committed(op, "retry") end)
+    committing = runner(db, self(), fn {:retry, op} -> committed(db, op, "retry") end)
     :ok = Tightbeam.HarklightSend.recover_pending(db, runner: committing)
-    assert_received {:harklight, ["retry", "--op-id", ^op]}
+    assert_received {:harklight, ["retry", "--op-id", ^op, "--journal-id", "fixture-journal"]}
 
     assert OwnerAlerts.deliver_due(db, now: day + 1, runner: committing) == 0
     assert [%{state: "sent", op_id: ^op, message_id: message_id}] = alerts(db)
@@ -494,7 +494,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     uncertain_session = session(db, "agent:george:uncertain-before-removal")
     fail_turn(db, uncertain_session, @codex_limit)
     uncertain = alert_for(db, uncertain_session)
-    unknown_runner = runner(self(), fn {:execute, op} -> unknown(op) end)
+    unknown_runner = runner(db, self(), fn {:execute, op} -> unknown(op) end)
     assert OwnerAlerts.deliver_due(db, now: uncertain.created_at, runner: unknown_runner) == 0
     assert_received {:harklight, ["send", "--prepare", "--op-id", uncertain_op | _]}
     assert_received {:harklight, ["send", "--execute", "--op-id", ^uncertain_op]}
@@ -516,15 +516,15 @@ defmodule Tightbeam.OwnerAlertsTest do
     due = max(failed.created_at, uncertain.created_at) + 5 * @minute
 
     both =
-      runner(self(), fn
-        {:execute, op} -> committed(op, "send")
-        {:retry, op} -> committed(op, "retry")
+      runner(db, self(), fn
+        {:execute, op} -> committed(db, op, "send")
+        {:retry, op} -> committed(db, op, "retry")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: due, runner: both) == 0
 
     # The uncertain send is still settled on its own op, from the owner's Main.
-    assert_received {:harklight, ["retry", "--op-id", ^uncertain_op]}
+    assert_received {:harklight, ["retry", "--op-id", ^uncertain_op, "--journal-id", "fixture-journal"]}
     # The definite-failure alert gets no new operation; it is withdrawn as off.
     refute_received {:harklight, _}
 
@@ -596,7 +596,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     uncertain_session = session(db, "agent:george:uncertain")
     fail_turn(db, uncertain_session, @codex_limit)
     uncertain = alert_for(db, uncertain_session)
-    unknown_runner = runner(self(), fn {:execute, op} -> unknown(op) end)
+    unknown_runner = runner(db, self(), fn {:execute, op} -> unknown(op) end)
     assert OwnerAlerts.deliver_due(db, now: uncertain.created_at, runner: unknown_runner) == 0
     assert_received {:harklight, ["send", "--prepare", "--op-id", uncertain_op | _]}
     assert_received {:harklight, ["send", "--execute", "--op-id", ^uncertain_op]}
@@ -636,9 +636,9 @@ defmodule Tightbeam.OwnerAlertsTest do
     # At the next attempts: the definite failure is withdrawn without a new
     # operation; the uncertain send is settled on its own op id only.
     due = max(failed.created_at, uncertain.created_at) + 5 * @minute
-    settle_runner = runner(self(), fn {:retry, op} -> committed(op, "retry") end)
+    settle_runner = runner(db, self(), fn {:retry, op} -> committed(db, op, "retry") end)
     assert OwnerAlerts.deliver_due(db, now: due, runner: settle_runner) == 0
-    assert_received {:harklight, ["retry", "--op-id", ^uncertain_op]}
+    assert_received {:harklight, ["retry", "--op-id", ^uncertain_op, "--journal-id", "fixture-journal"]}
     refute_received {:harklight, _}
 
     assert %{state: "withdrawn", next_attempt_at: nil, attempts: 1} =
@@ -721,7 +721,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     uncertain_session = session(db, "agent:george:uncertain")
     fail_turn(db, uncertain_session, @codex_limit)
     uncertain = alert_for(db, uncertain_session)
-    unknown_runner = runner(self(), fn {:execute, op} -> unknown(op) end)
+    unknown_runner = runner(db, self(), fn {:execute, op} -> unknown(op) end)
     assert OwnerAlerts.deliver_due(db, now: uncertain.created_at, runner: unknown_runner) == 0
     assert_received {:harklight, ["send", "--prepare", "--op-id", uncertain_op | _]}
     assert_received {:harklight, ["send", "--execute", "--op-id", ^uncertain_op]}
@@ -748,15 +748,15 @@ defmodule Tightbeam.OwnerAlertsTest do
     due = max(failed.created_at, uncertain.created_at) + 5 * @minute
 
     both =
-      runner(self(), fn
-        {:execute, op} -> committed(op, "send")
-        {:retry, op} -> committed(op, "retry")
+      runner(db, self(), fn
+        {:execute, op} -> committed(db, op, "send")
+        {:retry, op} -> committed(db, op, "retry")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: due, runner: both) == 0
 
     # The uncertain george send is settled on its own op id, from george's Main.
-    assert_received {:harklight, ["retry", "--op-id", ^uncertain_op]}
+    assert_received {:harklight, ["retry", "--op-id", ^uncertain_op, "--journal-id", "fixture-journal"]}
     # Alice's alert is sent as a new operation from alice's Main.
     assert_received {:harklight, ["send", "--prepare", "--op-id", alice_op | _]}
     assert_received {:harklight, ["send", "--execute", "--op-id", ^alice_op]}
@@ -788,7 +788,7 @@ defmodule Tightbeam.OwnerAlertsTest do
        %{db: db} do
     config = config_handler(db)
     set = fn value -> config.(%{action: "set", setting: "owner-alerts-user", value: value}) end
-    sending = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    sending = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
 
     assert %{value: @owner, changed: true} = set.(@owner)
 
@@ -845,7 +845,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     fail_turn(db, session(db, "agent:george:worker"), @codex_limit)
     assert [%{state: "pending", attempts: 0}] = alerts(db)
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
 
     # The boot pass finds the pending row; no event reached this process.
     start_supervised!({OwnerAlerts, db: db, send_runner: runner}, id: :first_boot)
@@ -869,9 +869,9 @@ defmodule Tightbeam.OwnerAlertsTest do
     [alert] = alerts(db)
 
     runner =
-      runner(self(), fn
+      runner(db, self(), fn
         {:execute, op} -> unknown(op)
-        {:retry, op} -> committed(op, "retry")
+        {:retry, op} -> committed(db, op, "retry")
       end)
 
     assert OwnerAlerts.deliver_due(db, now: alert.created_at, runner: runner) == 0
@@ -886,7 +886,7 @@ defmodule Tightbeam.OwnerAlertsTest do
 
     [%{next_attempt_at: next}] = alerts(db)
     assert OwnerAlerts.deliver_due(db, now: next, runner: runner) == 0
-    assert_received {:harklight, ["retry", "--op-id", ^op]}
+    assert_received {:harklight, ["retry", "--op-id", ^op, "--journal-id", "fixture-journal"]}
     refute_received {:harklight, _}
     assert count(db, "SELECT count(*) FROM harklight_send_operations") == 1
     assert [%{state: "sent", op_id: ^op}] = alerts(db)
@@ -936,7 +936,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     item(db, "wi_timer")
     assignment(db, "asg_timer", "wi_timer", holder, t0)
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     start_supervised!({OwnerAlerts, db: db, send_runner: runner})
     :sys.get_state(OwnerAlerts)
     assert stall_alerts(db) == []
@@ -959,7 +959,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     item(db, "wi_down")
     assignment(db, "asg_down", "wi_down", holder, t0)
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     start_supervised!({OwnerAlerts, db: db, send_runner: runner})
     assert_receive {:harklight, ["send", "--prepare", "--op-id", op | _]}, 5_000
     :sys.get_state(OwnerAlerts)
@@ -974,7 +974,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     item(db, "wi_enable")
     assignment(db, "asg_enable", "wi_enable", holder, t0)
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     start_supervised!({OwnerAlerts, db: db, send_runner: runner})
     :sys.get_state(OwnerAlerts)
     assert stall_alerts(db) == []
@@ -998,7 +998,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     item(db, "wi_reopen", state: "iceboxed")
     assignment(db, "asg_reopen", "wi_reopen", holder, t0)
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     start_supervised!({OwnerAlerts, db: db, send_runner: runner})
     :sys.get_state(OwnerAlerts)
     assert stall_alerts(db) == []
@@ -1147,7 +1147,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     t0 = now_ms() - 10 * @stall - @hour
     item(db, "wi_t8")
     assignment(db, "asg_t8", "wi_t8", holder, t0)
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
 
     for k <- 1..5, do: OwnerAlerts.detect_stalls(db, now: t0 + k * @stall)
     assert [alert] = stall_alerts(db)
@@ -1297,7 +1297,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     # An open decision request covers the assignment without moving the anchor.
     decision_request(db, "asg_held", holder, other, alert.created_at)
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     assert OwnerAlerts.deliver_due(db, now: alert.created_at, runner: runner) == 0
     refute_received {:harklight, _}
     assert [%{state: "withdrawn", attempts: 0, op_id: nil}] = stall_alerts(db)
@@ -1375,7 +1375,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     assert %{value: nil, changed: false} = set_owner.("")
 
     # The boot pass while alerts are off creates nothing either.
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     start_supervised!({OwnerAlerts, db: db, send_runner: runner})
     :sys.get_state(OwnerAlerts)
     assert [%{work_item_id: "wi_queued"}] = stall_alerts(db)
@@ -1461,7 +1461,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     assert withdrawn_reasons(db, w.alert_id) == ["alerts-off"]
     assert withdrawn_as(db, w.alert_id) == "off"
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     start_supervised!({OwnerAlerts, db: db, send_runner: runner})
     :sys.get_state(OwnerAlerts)
     refute_received {:harklight, _}
@@ -1507,7 +1507,7 @@ defmodule Tightbeam.OwnerAlertsTest do
     assert %{created: 1} = OwnerAlerts.detect_stalls(db)
     assert [%{state: "pending", attempts: 0}] = stall_alerts(db)
 
-    runner = runner(self(), fn {:execute, op} -> committed(op, "send") end)
+    runner = runner(db, self(), fn {:execute, op} -> committed(db, op, "send") end)
     start_supervised!({OwnerAlerts, db: db, send_runner: runner}, id: :first_boot)
     assert_receive {:harklight, ["send", "--prepare", "--op-id", op | _]}, 5_000
     assert_receive {:harklight, ["send", "--execute", "--op-id", ^op]}, 5_000
@@ -1728,7 +1728,7 @@ defmodule Tightbeam.OwnerAlertsTest do
 
   # The Harklight Agent side of the seam. Prepare echoes the requested message
   # under handle = op id; execute and retry answer as `outcome` says.
-  defp runner(parent, outcome) do
+  defp runner(db, parent, outcome) do
     fn args ->
       send(parent, {:harklight, args})
 
@@ -1736,38 +1736,56 @@ defmodule Tightbeam.OwnerAlertsTest do
         ["journal-id"] -> frame(%{kind: "journal", journal_id: "fixture-journal"})
         ["send", "--prepare", "--op-id", op | rest] -> prepared(op, rest)
         ["send", "--execute", "--op-id", op] -> outcome.({:execute, op})
-        ["retry", "--op-id", op] -> outcome.({:retry, op})
+        ["retry", "--op-id", op, "--journal-id", "fixture-journal"] -> outcome.({:retry, op})
       end
     end
   end
 
   defp prepared(op, args) do
+    message = %{
+      message_type: flag(args, "--type"),
+      title: flag(args, "--title"),
+      body: flag(args, "--body")
+    }
+
+    metadata = %{
+      sender: flag(args, "--sender-id"),
+      session: op,
+      message: message,
+      files: [],
+      supersedes: [],
+      supersedes_local: []
+    }
+
     frame(%{
       kind: "prepared",
+      operation: "send",
       op_id: op,
-      files: [],
-      request: %{
-        type: "send",
-        op_id: op,
-        session_handle: op,
-        route: "other",
-        message: %{
-          sender_id: flag(args, "--sender-id"),
-          message_id: "msg-" <> op,
-          title: flag(args, "--title"),
-          body: flag(args, "--body"),
-          supersedes: []
-        }
-      }
+      request_id: op,
+      session_handle: op,
+      prepared: metadata
     })
   end
 
-  defp committed(op, operation) do
+  defp committed(db, op, operation) do
+    item = "msg-" <> op
+
+    assert {:ok, [[payload]]} =
+             DB.query(db, "SELECT payload FROM harklight_send_operations WHERE opId=?1", [op])
+
+    prepared = JSON.decode!(payload)["request"]["prepared"]
+
     frame(%{
       kind: "committed",
       operation: operation,
       op_id: op,
-      response: %{session_handle: op, sender_id: "tightbeam-alerts", message_id: "msg-" <> op}
+      request_id: op,
+      item_id: item,
+      prepared: prepared,
+      response: %{
+        rev: 1,
+        message: %{item_id: item, sender: "tightbeam-alerts", session: op, revision: 1}
+      }
     })
   end
 

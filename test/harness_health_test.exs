@@ -4354,7 +4354,7 @@ defmodule Tightbeam.HarnessHealthTest do
     refute Tightbeam.HarnessProcess.parked?(ctx.db, {:codex, "shared", "testhost"})
   end
 
-  test "operator retry reports provider limit and credential refusal without releasing the fence",
+  test "operator retry reports probe failure without exposing provider output or releasing the fence",
        ctx do
     failure_turn =
       fail_health_turn!(
@@ -4377,9 +4377,9 @@ defmodule Tightbeam.HarnessHealthTest do
                Tightbeam.RowReactions.Snapshot.harness_health_hold(txn, incident_id)
              end)
 
-    for {provider_response, expected} <- [
-          {"You've hit your usage limit. Try again later.", "still over limit"},
-          {"HTTP 401: invalid token", "credential refused; sign in again"}
+    for provider_response <- [
+          "You've hit your usage limit. Try again later.",
+          "HTTP 401: invalid token"
         ] do
       assert {:ok, cycle_id} =
                Tightbeam.HarnessHealth.RecoverySchedule.retry_now(ctx.db, incident_id)
@@ -4416,9 +4416,10 @@ defmodule Tightbeam.HarnessHealthTest do
 
       assert session_key == ctx.main_session
       assert notice =~ "fence remains in place"
-      assert notice =~ expected
-      assert notice =~ provider_response
-      if expected == "still over limit", do: refute(notice =~ "sign in")
+      assert notice =~ "probe failed; fence remains"
+      refute notice =~ provider_response
+      refute notice =~ "still over limit"
+      refute notice =~ "credential refused"
     end
   end
 
