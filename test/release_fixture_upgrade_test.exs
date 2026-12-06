@@ -7,6 +7,10 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
   # Add a filename here when direct skip-release upgrades are supported.
   @direct_upgrades []
   @preserved_tables ~w(sessions assignments attests artifacts wakes decision_requests work_items)
+  @reviewed_additions %{
+    "attests" => ["byProcess"],
+    "sessions" => ["limitFallbackOff", "fallbackActive"]
+  }
 
   @tag timeout: 120_000
   test "default boot preserves the predecessor without creating optional storage" do
@@ -16,7 +20,7 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
     {status, ready?, output} = await_exit(boot(runtime, db, false, false))
     assert {status, ready?} == {0, true}, "default boot did not complete:\n#{output}"
     assert intact?(db)
-    assert preserved_rows(db) == original
+    assert_preserved_rows(db, original)
     assert_default_schema(db)
   end
 
@@ -70,7 +74,7 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
 
     assert provider_schema?(db) == schema_existed?
     assert intact?(db)
-    assert preserved_rows(db) == original
+    assert_preserved_rows(db, original)
 
     assert_upgrade(runtime, db, original)
   end
@@ -172,7 +176,7 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
     assert {status, ready?} == {0, true}, "restart did not complete:\n#{output}"
     assert provider_schema?(db)
     assert intact?(db)
-    assert preserved_rows(db) == original
+    assert_preserved_rows(db, original)
   end
 
   defp intact?(db), do: sqlite(db, "PRAGMA integrity_check; PRAGMA foreign_key_check;") == "ok\n"
@@ -183,8 +187,70 @@ defmodule Tightbeam.ReleaseFixtureUpgradeTest do
   end
 
   defp preserved_rows(db) do
-    # The provider migration adds schema without rewriting these seeded tables.
-    Map.new(@preserved_tables, fn table -> {table, sqlite(db, "SELECT * FROM #{table}")} end)
+    Map.new(@preserved_tables, fn table ->
+      columns = table_columns(db, table)
+
+      primary_key =
+        columns
+        |> Enum.filter(&(&1["pk"] > 0))
+        |> Enum.sort_by(& &1["pk"])
+        |> Enum.map(& &1["name"])
+
+      assert primary_key != []
+
+      rows =
+        db
+        |> sqlite_json("SELECT * FROM #{table} ORDER BY #{Enum.join(primary_key, ",")}")
+        |> Map.new(fn row -> {Enum.map(primary_key, &Map.fetch!(row, &1)), row} end)
+
+      {table,
+       %{
+         columns: Enum.map(columns, & &1["name"]),
+         primary_key: primary_key,
+         rows: rows
+       }}
+    end)
+  end
+
+  defp assert_preserved_rows(db, predecessor) do
+    current = preserved_rows(db)
+
+    Enum.each(predecessor, fn {table, before} ->
+      after_upgrade = Map.fetch!(current, table)
+      additions = Map.get(@reviewed_additions, table, [])
+
+      assert after_upgrade.primary_key == before.primary_key
+      assert after_upgrade.columns == before.columns ++ additions
+      assert MapSet.new(Map.keys(after_upgrade.rows)) == MapSet.new(Map.keys(before.rows))
+
+      Enum.each(before.rows, fn {key, before_row} ->
+        after_row = Map.fetch!(after_upgrade.rows, key)
+        assert Map.take(after_row, before.columns) == before_row
+        assert Map.take(after_row, additions) == Map.new(additions, &{&1, nil})
+      end)
+
+      columns_by_name = Map.new(table_columns(db, table), &{&1["name"], &1})
+
+      Enum.each(additions, fn name ->
+        assert Map.fetch!(columns_by_name, name)["dflt_value"] == nil
+      end)
+    end)
+
+    :ok
+  end
+
+  defp table_columns(db, table) do
+    sqlite_json(db, "SELECT name,pk,dflt_value FROM pragma_table_info('#{table}') ORDER BY cid")
+  end
+
+  defp sqlite_json(db, statement) do
+    assert {result, 0} =
+             Tightbeam.TestIsolation.cmd("sqlite3", ["-json", "-batch", "-bail", db, statement])
+
+    case String.trim(result) do
+      "" -> []
+      json -> Jason.decode!(json)
+    end
   end
 
   defp sqlite(db, statement) do

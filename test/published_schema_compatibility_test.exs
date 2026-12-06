@@ -8,6 +8,17 @@ defmodule Tightbeam.PublishedSchemaCompatibilityTest do
   # This is a synthetic database, never an installation snapshot.
   @fixture Path.join(__DIR__, "fixtures/published_0_1_14_3678.sql.gz.b64")
 
+  @limit_fallback_process_column "byProcess TEXT NULL CHECK (byProcess IS NULL OR (" <>
+                                   "byProcess = 'process:tightbeam' AND kind = 'progress' " <>
+                                   "AND bySession IS NULL AND byUser IS NULL AND verdictKind IS NULL " <>
+                                   "AND substr(note, 1, 23) = 'model-fallback applied '))"
+
+  @limit_fallback_process_branch "(kind = 'progress' AND bySession IS NULL AND byUser IS NULL " <>
+                                   "AND verdictKind IS NULL AND byProcess IS NOT NULL)"
+
+  @lifecycle_actor_branch "(kind IN ('progress', 'completion', 'surrender', 'cannot-proceed') " <>
+                            "AND verdictKind IS NULL AND (bySession IS NULL OR byUser IS NULL))"
+
   test "published v7 database upgrades through ordinary startup and preserves actor constraints" do
     bytes = @fixture |> File.read!() |> String.trim() |> Base.decode64!() |> :zlib.gunzip()
     db = start_supervised!({DB, path: ":memory:", name: :published_schema_compatibility})
@@ -26,25 +37,21 @@ defmodule Tightbeam.PublishedSchemaCompatibilityTest do
     assert {:ok, [["standalone-toplines-v7"]]} =
              DB.query(db, "SELECT shape FROM topline_schema_stamp")
 
-    before =
-      Enum.map(actor_schema(db), fn
-        ["attests", sql] -> ["attests", Schema.attest_lifecycle_actor_sql(sql)]
-        row -> row
-      end)
+    expected = expected_actor_schema(actor_schema(db))
 
     assert :ok = Schema.ensure_all(db)
 
     assert {:ok, [["holder-role-provenance-v1-0118"]]} =
              DB.query(db, "SELECT shape FROM schema_stamp")
 
-    assert actor_schema(db) == before
+    assert actor_schema(db) == expected
 
     assert {:ok, [["Published fixture", "user", "fixture-owner"]]} =
              DB.query(db, "SELECT title,createdActorKind,createdActorRef FROM toplines")
 
     assert_check_failure(db, "UPDATE toplines SET createdActorKind='unknown'")
     assert :ok = Schema.ensure_all(db)
-    assert actor_schema(db) == before
+    assert actor_schema(db) == expected
     assert {:ok, []} = DB.query(db, "PRAGMA foreign_key_check")
     assert {:ok, [["ok"]]} = DB.query(db, "PRAGMA integrity_check")
     assert_attest_actors(db)
@@ -194,6 +201,46 @@ defmodule Tightbeam.PublishedSchemaCompatibilityTest do
                db,
                "SELECT count(*) FROM attests WHERE bySession IS NOT NULL AND byUser IS NOT NULL"
              )
+
+    process_progress_sql = """
+    INSERT INTO attests(id,assignmentId,kind,note,bySession,byUser,byProcess,ts)
+    VALUES (?1,'actor-fixture',?2,?3,?4,?5,?6,1)
+    """
+
+    assert {:ok, _} =
+             DB.query(db, process_progress_sql, [
+               "process-progress",
+               "progress",
+               "model-fallback applied fixture",
+               nil,
+               nil,
+               "process:tightbeam"
+             ])
+
+    for {id, kind, note, by_session, by_user, by_process} <- [
+          {"process-completion", "completion", "model-fallback applied fixture", nil, nil,
+           "process:tightbeam"},
+          {"process-with-session", "progress", "model-fallback applied fixture",
+           session.session_key, nil, "process:tightbeam"},
+          {"process-with-user", "progress", "model-fallback applied fixture", nil,
+           "fixture-owner", "process:tightbeam"},
+          {"process-wrong-principal", "progress", "model-fallback applied fixture", nil, nil,
+           "process:other"},
+          {"process-wrong-note", "progress", "other progress", nil, nil,
+           "process:tightbeam"}
+        ] do
+      assert {:error, error} =
+               DB.query(db, process_progress_sql, [
+                 id,
+                 kind,
+                 note,
+                 by_session,
+                 by_user,
+                 by_process
+               ])
+
+      assert Exception.message(error) =~ "CHECK constraint failed"
+    end
   end
 
   defp assert_topline_cause_actors(db) do
@@ -236,6 +283,33 @@ defmodule Tightbeam.PublishedSchemaCompatibilityTest do
       """)
 
     rows
+  end
+
+  defp expected_actor_schema(rows) do
+    Enum.map(rows, fn
+      ["attests", sql] -> ["attests", expected_attests_sql(sql)]
+      row -> row
+    end)
+  end
+
+  defp expected_attests_sql(sql) do
+    lifecycle_sql = Schema.attest_lifecycle_actor_sql(sql)
+    column_anchor = "  ts INTEGER NOT NULL,\n  CHECK("
+
+    assert length(String.split(lifecycle_sql, @lifecycle_actor_branch)) == 2
+    assert length(String.split(lifecycle_sql, column_anchor)) == 2
+
+    lifecycle_sql
+    |> String.replace(
+      @lifecycle_actor_branch,
+      @lifecycle_actor_branch <> "\n      OR\n      " <> @limit_fallback_process_branch,
+      global: false
+    )
+    |> String.replace(
+      column_anchor,
+      "  ts INTEGER NOT NULL, " <> @limit_fallback_process_column <> ",\n  CHECK(",
+      global: false
+    )
   end
 
   defp assert_check_failure(db, sql) do
