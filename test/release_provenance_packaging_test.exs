@@ -1,8 +1,6 @@
 defmodule Tightbeam.ReleaseProvenancePackagingTest do
   use ExUnit.Case, async: true
 
-  @script Path.expand("../packaging/write-release-provenance.sh", __DIR__)
-
   test "workflow dispatch on a tag-shaped ref emits no release provenance" do
     {root, destination} = fixture()
 
@@ -183,7 +181,9 @@ defmodule Tightbeam.ReleaseProvenancePackagingTest do
   end
 
   defp git!(directory, arguments) do
-    {output, status} = System.cmd("git", arguments, cd: directory, stderr_to_stdout: true)
+    {output, status} =
+      Tightbeam.TestIsolation.cmd("git", arguments, cd: directory, stderr_to_stdout: true)
+
     assert status == 0, output
     String.trim(output)
   end
@@ -217,6 +217,11 @@ defmodule Tightbeam.ReleaseProvenancePackagingTest do
     ]
 
     env = Enum.map(keys, fn key -> {key, Map.get(overrides, key)} end)
-    System.cmd("sh", [@script, destination], cd: directory, env: env, stderr_to_stdout: true)
+
+    Tightbeam.TestIsolation.cmd("sh", [@script, destination],
+      cd: directory,
+      env: env,
+      stderr_to_stdout: true
+    )
   end
 end

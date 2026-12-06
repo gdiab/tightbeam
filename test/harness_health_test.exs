@@ -4935,7 +4935,7 @@ defmodule Tightbeam.HarnessHealthTest do
 
   test "Codex recovery CLI selection follows pin, validated PATH, then adapter bundle" do
     # Resolve version-manager shims before running with the fixture PATH.
-    {node, 0} = System.cmd("node", ["-p", "process.execPath"])
+    {node, 0} = Tightbeam.TestIsolation.cmd("node", ["-p", "process.execPath"])
     node = String.trim(node)
     assert is_binary(node)
 
@@ -5512,7 +5512,7 @@ defmodule Tightbeam.HarnessHealthTest do
     script = RecoveryCheck.binary_selection_program("codex")
 
     {output, 0} =
-      System.cmd(
+      Tightbeam.TestIsolation.cmd(
         node,
         ["-e", script, adapter_root, "codex", pin],
         env: [{"PATH", path}],
