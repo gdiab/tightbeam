@@ -533,14 +533,18 @@ defmodule Tightbeam.ParkStrandingTest do
     })
   end
 
-  # Two sessions' typed Codex quota failures open the shared incident and park
-  # the key, as the terminal-turn path does in production.
+  # The first typed Codex quota failure is authoritative evidence: it opens the
+  # shared incident and parks the key in the same transaction. A second failure
+  # remains an observation on that incident.
   defp open_codex_park!(db) do
     fail_turn(db, "c1", @codex_limit, "asg_held")
-    refute HarnessProcess.parked?(db, @codex_key)
+    assert HarnessProcess.parked?(db, @codex_key)
+    incident = open_incident!(db, "codex")
+
     fail_turn(db, "c2", @codex_limit)
     assert HarnessProcess.parked?(db, @codex_key)
-    open_incident!(db, "codex")
+    assert open_incident!(db, "codex").id == incident.id
+    incident
   end
 
   defp resume!(db, incident) do
