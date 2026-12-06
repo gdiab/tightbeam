@@ -1676,6 +1676,13 @@ defmodule Tightbeam.AssignmentsTest do
            ctx do
         session(ctx.db, "notice-parent", "flynn")
 
+        if @producer_effect == "code", do: stub_eligibility_commit_refs!()
+
+        commit_refs =
+          if @producer_effect == "code",
+            do: eligibility_refs([String.duplicate("a", 40)], "terminal-notice"),
+            else: nil
+
         producer =
           assign_call({:session, "notice-parent"}, "reviewed producer")
           |> put_in([:params, :effect_kind], @producer_effect)
@@ -1688,9 +1695,16 @@ defmodule Tightbeam.AssignmentsTest do
           |> then(&handle(ctx, "assign", &1))
 
         verdict = fn principal, assignment, kind ->
-          attest_call(principal, assignment.id, "verdict")
-          |> put_in([:params, :verdict_kind], kind)
-          |> then(&handle(ctx, "attest", &1))
+          call =
+            attest_call(principal, assignment.id, "verdict")
+            |> put_in([:params, :verdict_kind], kind)
+
+          call =
+            if commit_refs,
+              do: put_in(call, [:params, :commit_refs], commit_refs),
+              else: call
+
+          handle(ctx, "attest", call)
         end
 
         complete = fn ->
@@ -9562,7 +9576,7 @@ defmodule Tightbeam.AssignmentsTest do
     File.mkdir_p!(rules_dir)
 
     completion_rules =
-      File.read!("priv/kungfu/agentic-engineering/rules/engineering.toml")
+      File.read!("test/support/fixtures/kungfu/agentic-engineering/rules/engineering.toml")
       |> String.split("\n# Posture gate", parts: 2)
       |> hd()
 

@@ -5525,7 +5525,7 @@ defmodule Tightbeam.Assignments do
             "reviewAttestId=#{covering.attest_id}"
         )
 
-        :ok
+        {:ok, call}
 
       {:refuses, commits, conclusions, blockers} ->
         error(

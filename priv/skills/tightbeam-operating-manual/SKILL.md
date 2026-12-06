@@ -45,6 +45,16 @@ opener must dispose of the obligation through the supported seam. Read the
 assignment's actual state and the requested release evidence before resuming.
 Do not file completion for unfulfilled work or treat a wake as the release.
 
+## Operational receipt verification
+
+`live_mutation`, `evidence` and `policy` assignments may verify completed work
+without repository commits by citing captured artifacts as receipts on the
+holder's `verified` verdict. Use `--receipt <artifactId>:<sha256>` for each
+receipt. The artifact must remain in custody, belong to the assignment's work
+item and match its recorded bytes. Coordination, release, review and code
+assignments do not use this route. A receipt proves the producer's evidence;
+it does not replace any independent review required before completion.
+
 ## Protected acts and owner rulings
 
 `approve-device`, `deny-device`, `revoke-device`, `add-user`, `promote-user`,

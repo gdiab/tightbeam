@@ -1733,6 +1733,7 @@ defmodule Tightbeam.OwnerAlertsTest do
       send(parent, {:harklight, args})
 
       case args do
+        ["journal-id"] -> frame(%{kind: "journal", journal_id: "fixture-journal"})
         ["send", "--prepare", "--op-id", op | rest] -> prepared(op, rest)
         ["send", "--execute", "--op-id", op] -> outcome.({:execute, op})
         ["retry", "--op-id", op] -> outcome.({:retry, op})

@@ -331,18 +331,6 @@ defmodule Tightbeam.RateLimitReleaseTest do
 
   test "OpenAI credential change rechecks an open Codex usage-limit hold", %{db: db} do
     for key <- ["c1", "c2"] do
-      Org.create(db, %{
-        session_key: key,
-        display_name: key,
-        owner_user_id: "tester",
-        origin: "user:tester",
-        archetype: "coder",
-        host: "testhost",
-        harness: "codex",
-        provider: "openai",
-        model: Tightbeam.Model.new("gpt-5")
-      })
-
       fail_turn(db, key, @codex_error)
     end
 
@@ -624,7 +612,7 @@ defmodule Tightbeam.RateLimitReleaseTest do
     assert HarnessProcess.parked?(db, @codex_key)
     assert HarnessProcess.parked?(db, @key)
 
-    assert :ok = Tightbeam.Gateway.credential_activation_hook(db, "testhost").(:openai)
+    assert :ok = Tightbeam.Gateway.credential_present_hook(db, "testhost").(:openai)
 
     refute HarnessProcess.parked?(db, @codex_key)
 
@@ -706,12 +694,12 @@ defmodule Tightbeam.RateLimitReleaseTest do
     incident = park_codex(db, "held", "c1")
     assert HarnessProcess.parked?(db, @codex_key)
 
-    assert {:ok, :released} =
+    assert {:ok, :admission_resumed} =
              DB.transaction(db, fn txn ->
-               QuotaRelease.release_named_in_txn(txn, incident.id, "codex", "testhost", %{
+               QuotaRelease.release_in_txn(txn, incident.id, "codex", "testhost",
                  cause: "explicit_resume",
                  actor: "user:tester"
-               })
+               )
              end)
 
     refute HarnessProcess.parked?(db, @codex_key)

@@ -96,6 +96,7 @@ defmodule Tightbeam.Gateway do
     Model,
     ModelCatalog,
     NoticeBatcher,
+    OwnerAlerts,
     Org,
     Projection,
     Rails,
@@ -8673,6 +8674,74 @@ defmodule Tightbeam.Gateway do
     end
   end
 
+  defp config_result(db, %{params: %{action: "get", setting: setting}})
+       when setting in ["owner-alerts-user", "owner-alert-stall-ms"] do
+    item = StateResources.query_config(db, setting)
+
+    %{
+      setting: setting,
+      value: OwnerAlerts.setting_value(db, setting),
+      config: item && StateResources.config(item)
+    }
+  end
+
+  defp config_result(
+         db,
+         %{params: %{action: "set", setting: setting, value: value}} = call
+       )
+       when setting in ["owner-alerts-user", "owner-alert-stall-ms"] do
+    case DB.transaction(db, fn txn ->
+           case OwnerAlerts.validate_setting_in_txn(txn, setting, value) do
+             {:ok, nil} ->
+               Org.delete_setting_projected_in_txn(txn, setting)
+
+             {:ok, stored} ->
+               Org.put_setting_projected_in_txn(txn, setting, stored)
+
+             {:error, code, message} ->
+               {:refusal, %{code: code, message: message}}
+           end
+           |> then(fn
+             {:refusal, _} = refusal ->
+               refusal
+
+             result ->
+               projection = result.projection || StateResources.query_config(txn, setting)
+               result = %{result | projection: projection}
+
+               Tightbeam.Firehose.Publisher.maybe_observed_accepted_in_txn(txn, call)
+
+               if result.changed do
+                 Tightbeam.Firehose.Publisher.committed_in_txn(
+                   txn,
+                   "config.updated",
+                   result.projection,
+                   %{"key" => setting}
+                 )
+               end
+
+               result
+           end)
+         end) do
+      {:ok, {:refusal, refusal}} ->
+        refusal
+
+      {:ok, result} ->
+        response = %{
+          setting: setting,
+          value: OwnerAlerts.present(setting, Org.get_setting(db, setting)),
+          changed: result.changed
+        }
+
+        if result.projection,
+          do: Map.put(response, :config, StateResources.config(result.projection)),
+          else: response
+
+      {:error, error} ->
+        raise error
+    end
+  end
+
   defp config_result(db, %{params: %{action: "get", setting: "default-priority"}}) do
     item = StateResources.query_config(db, "default-priority")
 
@@ -8738,7 +8807,9 @@ defmodule Tightbeam.Gateway do
   defp config_result(_db, _call) do
     %{
       code: "invalid",
-      message: "config supports get/set default-archetype or default-priority"
+      message:
+        "config supports get/set default-archetype, default-priority, " <>
+          "owner-alerts-user or owner-alert-stall-ms"
     }
   end
 

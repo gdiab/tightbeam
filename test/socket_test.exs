@@ -185,7 +185,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "a work-state connection authenticated before its user is removed is fenced", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "removed-state",
         claimed_name: "Removed",
         platform: nil,
@@ -207,14 +207,17 @@ defmodule Tightbeam.Wire.SocketTest do
     {:push, [{:text, _sync}], live} = Socket.handle_info(:finish_replay, replaying)
     assert Org.list_for_user(ctx.db, device.user_id, false) == []
 
-    Devices.add_user(ctx.db, "remover", true)
+    remover =
+      Tightbeam.TestDevices.paired!(ctx.db, "remover",
+        admin: true,
+        device_id: "removed-state-remover"
+      )
 
     assert %{user: %{"state" => "removed"}} =
-             Tightbeam.UserAdmin.remove(ctx.db, %{
-               principal: {:user, "remover"},
-               origin: "user:remover",
-               params: %{user_id: device.user_id}
-             })
+             Tightbeam.UserAdmin.remove(
+               ctx.db,
+               Tightbeam.TestDevices.device_call(remover, %{params: %{user_id: device.user_id}})
+             )
 
     # The next inbound frame closes the connection instead of being handled.
     typing = JSON.encode!(%{"type" => "typing"})
@@ -524,7 +527,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "chat subscription rejects retired client typing and stream_read operations", ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "chat-typing",
         claimed_name: "Sample User",
         platform: nil,
@@ -1030,7 +1033,7 @@ defmodule Tightbeam.Wire.SocketTest do
 
   test "personal Main chooses a free global label without changing stable keys", ctx do
     {:paired, first} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "main-first",
         claimed_name: "First",
         platform: nil,
@@ -1061,7 +1064,7 @@ defmodule Tightbeam.Wire.SocketTest do
     })
 
     {:pending, pending} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "main-second",
         claimed_name: "Second",
         platform: nil,
@@ -1094,7 +1097,7 @@ defmodule Tightbeam.Wire.SocketTest do
   test "personal Main allocation failure ends auth without creating or registering a session",
        ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "main-failure",
         claimed_name: "Failure",
         platform: nil,
@@ -1139,23 +1142,27 @@ defmodule Tightbeam.Wire.SocketTest do
   test "a removal committed after the device lookup refuses auth with no seed or registration",
        ctx do
     {:paired, device} =
-      Devices.pair(ctx.db, %{
+      Tightbeam.TestDevices.pair(ctx.db, %{
         device_id: "removed-race",
         claimed_name: "Racer",
         platform: nil,
         model: nil
       })
 
-    Devices.add_user(ctx.db, "remover", true)
+    remover =
+      Tightbeam.TestDevices.paired!(ctx.db, "remover",
+        admin: true,
+        device_id: "removed-race-remover"
+      )
+
     db = ctx.db
 
     remove = fn ->
       %{user: %{"state" => "removed"}} =
-        Tightbeam.UserAdmin.remove(db, %{
-          principal: {:user, "remover"},
-          origin: "user:remover",
-          params: %{user_id: device.user_id}
-        })
+        Tightbeam.UserAdmin.remove(
+          db,
+          Tightbeam.TestDevices.device_call(remover, %{params: %{user_id: device.user_id}})
+        )
     end
 
     proxy = :"remove_after_lookup_db_#{System.unique_integer([:positive])}"

@@ -736,6 +736,9 @@ defmodule Tightbeam.SessionLane do
       harness_parked?(state) ->
         %{state | held: held_by_fence(state)}
 
+      standing_held?(state) ->
+        state
+
       memory_held?(state) ->
         state
 
@@ -743,6 +746,13 @@ defmodule Tightbeam.SessionLane do
         claim_next(%{state | held: nil})
     end
   end
+
+  # Limit-fallback and an in-progress harness park are admission reasons even
+  # when the memory guard is not configured. The memory guard also composes
+  # them when present, but its absence must never turn either hold into an
+  # admission.
+  defp standing_held?(state),
+    do: Tightbeam.MemoryGuard.Admission.other_reasons(state.db, state.session_key) != []
 
   # A turn whose session process cannot be admitted stays queued and unclaimed.
   # The memory guard nudges the lane when the standing hold is released.

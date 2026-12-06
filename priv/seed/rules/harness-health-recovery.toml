@@ -1,7 +1,7 @@
 [[reaction]]
 name = "harness-health-recovery"
 family = "harness-health-recovery"
-settings = { eligible_failure_classes = ["rate-limit-dead"], interval_ms = 120000, timeout_ms = 120000, start = "schedule_one_cycle_for_eligible_open_hold", withdraw = "withdraw_resolved_or_ineligible_cycle_at_delivery", reschedule = "move_the_single_pending_cycle_in_place", release = "resolve_only_after_all_constituent_routes_succeed" }
+settings = { eligible_failure_classes = ["rate-limit-dead"], interval_ms = 120000, first_interval_ms = 120000, daily_probe_cap = 24, timeout_ms = 120000, start = "schedule_one_cycle_for_eligible_open_hold", withdraw = "withdraw_resolved_or_ineligible_cycle_at_delivery", reschedule = "move_the_single_pending_cycle_in_place", release = "resolve_only_after_all_constituent_routes_succeed" }
 english = """
 Trigger: a harness-health hold opens or resolves, a scheduled cycle becomes due, or cycle results are recorded.
 Conditions: the hold is open and its failure class is listed above; the seeded list contains rate-limit-dead only.

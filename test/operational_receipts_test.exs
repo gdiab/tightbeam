@@ -28,8 +28,17 @@ defmodule Tightbeam.OperationalReceiptsTest do
     {:ok, _} =
       DB.query(db, "INSERT INTO users (userId, isAdmin, createdAt) VALUES ('flynn', 1, 1)")
 
-    holder = session(db, "or-coder", "coder", "claude", "anthropic")
-    reviewer = session(db, "or-reviewer", "reviewer-code", "codex", "openai")
+    holder =
+      session(db, "or-coder", "agentic-engineering.coder", "claude", "anthropic")
+
+    reviewer =
+      session(
+        db,
+        "or-reviewer",
+        "agentic-engineering.reviewer-code",
+        "codex",
+        "openai"
+      )
     Roles.create!(db, "reviewer-code", "flynn", reviewer.session_key)
 
     start_supervised!({Tightbeam.ConnRegistry, name: Tightbeam.ConnRegistry})
@@ -261,7 +270,12 @@ defmodule Tightbeam.OperationalReceiptsTest do
                      else: "invalid_commit_refs"
                    )
 
-          assert %{code: "file_effect_evidence_policy_inactive"} =
+          expected =
+            if contract,
+              do: "policy_revision_unavailable",
+              else: "invalid_commit_refs"
+
+          assert %{code: ^expected} =
                    refused(attest(ctx, ctx.holder, artifact_pair(filed, receipt)))
         end)
       end
@@ -434,7 +448,12 @@ defmodule Tightbeam.OperationalReceiptsTest do
                      else: "invalid_commit_refs"
                    )
 
-          assert %{code: "file_effect_evidence_policy_inactive"} =
+          expected =
+            if contract,
+              do: "policy_revision_unavailable",
+              else: "invalid_commit_refs"
+
+          assert %{code: ^expected} =
                    refused(attest(ctx, ctx.holder, artifact_pair(filed, receipt)))
         end)
       end
@@ -567,7 +586,12 @@ defmodule Tightbeam.OperationalReceiptsTest do
     # artifact pair on a non-file policy card is judged by that route, whose
     # attribution check refuses this work-item receipt, rather than refused with
     # a receipt hint.
-    assert %{code: "operational_evidence_invalid", message: judged} =
+    expected =
+      if Rules.active_admission_contract("attest") == "legacy",
+        do: "operational_evidence_invalid",
+        else: "policy_revision_unavailable"
+
+    assert %{code: ^expected, message: judged} =
              refused(attest(ctx, ctx.holder, artifact_pair(card, receipt)))
 
     refute inspect({bare, judged}) =~ "non_file_operational_evidence_policy_inactive"
@@ -576,7 +600,15 @@ defmodule Tightbeam.OperationalReceiptsTest do
 
   defp declare_operational_policy!(ctx) do
     rules = Path.join([ctx.base_dir, "identity", "rules", "engineering.toml"])
-    shipped = File.read!(rules)
+    File.mkdir_p!(Path.dirname(rules))
+
+    shipped =
+      Path.expand("support/fixtures/kungfu/agentic-engineering/rules/engineering.toml", __DIR__)
+      |> File.read!()
+      |> String.split("# Qualifying completion", parts: 2)
+      |> List.last()
+      |> then(&("# Qualifying completion" <> &1))
+
     refute shipped =~ "attest-operational-evidence"
 
     File.write!(rules, """

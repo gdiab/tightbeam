@@ -150,7 +150,7 @@ defmodule Tightbeam.RulesTest do
           """
           [[policy]]
           name = "supported-evidence"
-          purpose = "attest-operational-evidence"
+          purpose = "attest-file-effect-evidence"
           when = [{ fact = "assignment.effect_kind", op = "eq", value = "evidence" }]
 
           [[policy]]
@@ -195,7 +195,7 @@ defmodule Tightbeam.RulesTest do
           """
           [[policy]]
           name = "supported-evidence"
-          purpose = "attest-operational-evidence"
+          purpose = "attest-file-effect-evidence"
           when = [{ fact = "assignment.effect_kind", op = "eq", value = "evidence" }]
 
           [[policy]]
@@ -5393,6 +5393,7 @@ defmodule Tightbeam.RulesTest do
 
   test "producer verification binds its own artifact revision and states each binding difference as an FYI",
        ctx do
+    stub_commit_ref_validation()
     holder = session(ctx.db, "artifact-producer", "flynn", archetype: "coder")
     other = session(ctx.db, "artifact-other", "flynn", archetype: "coder")
     hash = String.duplicate("a", 64)
@@ -5505,6 +5506,7 @@ defmodule Tightbeam.RulesTest do
 
   test "artifact revisions bind their producer, review verdict, and predicate candidate, stating mismatches as FYIs",
        ctx do
+    stub_commit_ref_validation()
     producer_holder = session(ctx.db, "revision-producer", "flynn", archetype: "coder")
     reviewer = session(ctx.db, "revision-reviewer", "flynn", archetype: "reviewer")
     foreign_holder = session(ctx.db, "revision-foreign", "kay", archetype: "coder")

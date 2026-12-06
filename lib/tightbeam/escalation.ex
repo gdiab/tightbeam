@@ -1142,7 +1142,6 @@ defmodule Tightbeam.Escalation do
                  """
                  SELECT wakeId FROM wakes WHERE conditionKind=?1 AND conditionScope=?2
                    AND sessionKey=?3 AND origin='process:tightbeam' AND prompt=?4
-                   AND state='pending'
                  """,
                  [@terminal_condition_kind, request_id, holder, terminal_notification(request_id)]
                ) do
