@@ -145,8 +145,8 @@ defmodule Tightbeam.Gateway do
       # Schema work publishes the new build-owner marker; refuse for identity first.
       :ok = Tightbeam.Identity.RailScopeMigration.first_boot_preflight!(config.base_dir, db)
       :ok = Schema.ensure_all(db, schema_opts)
-      # Sirius law continuity: boot writes nothing to identity. The rail-scope
-      # identity conversion and the briefing-placeholder cleanup wait for an
+      # Sirius law continuity: boot writes nothing to an existing identity. Its
+      # rail-scope conversion and the briefing-placeholder cleanup wait for an
       # explicit operator choice; law is served in the legacy-flat view.
       _ = Tightbeam.Identity.RailScopeMigration.first_boot!(config.base_dir, db)
       load_law!(config)

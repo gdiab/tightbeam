@@ -127,9 +127,21 @@ try do
   for filename <- ["github-auth.toml", "tightbeam-probe.toml"] do
     false = File.exists?(Path.join([base, "identity", "rails", filename]))
     %{"statute" => [expected]} = Toml.decode!(File.read!(Path.join(seed_rails, filename)))
-    name = Map.fetch!(expected, "name")
-    text = Map.fetch!(expected, "text")
-    %{archetypes: ["*"], text: ^text} = Map.fetch!(served, name)
+    statute = Map.fetch!(served, Map.fetch!(expected, "name"))
+
+    # The whole seed statute, enforcement included, is what boot serves.
+    for {key, value} <- expected do
+      ^value =
+        case Map.fetch!(statute, String.to_existing_atom(key)) do
+          atom when is_atom(atom) and not is_nil(atom) ->
+            atom |> Atom.to_string() |> String.replace("_", "-")
+
+          other ->
+            other
+        end
+    end
+
+    nil = statute.action
   end
 
   true = File.regular?(Path.join(base, "build-owner.json"))

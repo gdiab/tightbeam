@@ -19,7 +19,7 @@ defmodule Tightbeam.SiriusLawContinuityTest do
   @briefing_rule "harklight-decision-request-briefing"
   @briefing_path "rules/harklight-decision-request-briefing.toml"
   @roles ["#{@bundle}.coder", "#{@bundle}.reviewer", "reviewer-code", "reviewer-spec", "default"]
-  @refs ["main", "tightbeam/live", "tightbeam/upstream"]
+  @refs ["main", "tightbeam/live", "tightbeam/upstream", "tightbeam/product-baseline"]
   @seeds ~w(rails/github-auth.toml rails/tightbeam-probe.toml rules/row-reaction-handoff.toml rules/row-reaction-work-items.toml)
 
   setup do
@@ -211,6 +211,196 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     assert RailScopeMigration.identity_deferred?(ctx.db)
   end
 
+  test "a deferred identity serves tightbeam/live, not an unpublished main", ctx do
+    sirius_shaped_identity!(ctx.base)
+    _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+
+    # An unpublished commit on main drops the organization statute and adds
+    # another; neither change is served, and the reload does not refuse.
+    File.rm!(Path.join(ctx.dir, "rails/po-display.toml"))
+
+    File.write!(Path.join(ctx.dir, "rails/unpublished.toml"), """
+    [[statute]]
+    name = "unpublished-statute"
+    on = "tool-call"
+    tool = "Bash"
+    pattern = "unpublished-fixture"
+    text = "Not yet published."
+    """)
+
+    git!(ctx.dir, ["add", "-A"])
+    git!(ctx.dir, ["commit", "-m", "fixture: unpublished main"])
+    refute git!(ctx.dir, ["rev-parse", "main"]) == git!(ctx.dir, ["rev-parse", "tightbeam/live"])
+
+    Gateway.load_law!(%{base_dir: ctx.base, db: ctx.db})
+    served = served_law(@roles)
+
+    for role <- @roles do
+      assert "statute:#{@org_statute}" in served[role]
+      refute "statute:unpublished-statute" in served[role]
+    end
+  end
+
+  # A deferred boot serves the published revision. Without a merge in
+  # progress, preflight plans main and requires main to be that revision, so
+  # the plan it checks is the law that will be served.
+  test "without a merge, preflight requires main to be the published revision", ctx do
+    sirius_shaped_identity!(ctx.base)
+
+    for deferred? <- [false, true] do
+      if deferred?, do: _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+      File.write!(Path.join(ctx.dir, "unpublished.md"), "operator work #{deferred?}")
+      git!(ctx.dir, ["add", "-A"])
+      git!(ctx.dir, ["commit", "-m", "fixture: unpublished main"])
+
+      assert_raise ArgumentError, ~r/requires main and tightbeam\/live to match/, fn ->
+        RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+      end
+
+      git!(ctx.dir, ["reset", "--hard", "tightbeam/live"])
+    end
+
+    assert RailScopeMigration.identity_deferred?(ctx.db)
+  end
+
+  # Sirius already holds the deferral row, so every later boot re-plans.
+  test "a base that already deferred still refuses a dirty identity in preflight", ctx do
+    sirius_shaped_identity!(ctx.base)
+    _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    File.write!(Path.join(ctx.dir, "dirty.md"), "operator work")
+
+    assert_raise ArgumentError, ~r/clean identity worktree/, fn ->
+      RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    end
+  end
+
+  test "an open relearn merge passes preflight only on a deferred base", ctx do
+    sirius_shaped_identity!(ctx.base)
+    merge_head = Path.join(ctx.dir, ".git/MERGE_HEAD")
+    File.write!(merge_head, git!(ctx.dir, ["rev-parse", "main"]) <> "\n")
+
+    assert_raise ArgumentError, ~r/relearn merge is in progress/, fn ->
+      RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    end
+
+    File.rm!(merge_head)
+    _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    File.write!(merge_head, git!(ctx.dir, ["rev-parse", "main"]) <> "\n")
+    assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+  end
+
+  # Only flat learned law is released. A kungfu-scoped statute that shares a
+  # short name with a released flat statute (as uncle-enzo's git-safety
+  # statutes do on Sirius) keeps its owner, qualified name and scope.
+  test "kungfu-scoped law keeps its bundle scope in the legacy-flat view", ctx do
+    sirius_shaped_identity!(ctx.base)
+    guard = Path.join(ctx.dir, "kungfu/guard")
+    File.mkdir_p!(Path.join(guard, "rails"))
+    File.mkdir_p!(Path.join(guard, "archetypes"))
+
+    File.write!(Path.join(guard, "manifest.toml"), """
+    name = "guard"
+    purpose = "Fixture guard practice."
+    root_archetype = "guard.watcher"
+    """)
+
+    File.write!(
+      Path.join(guard, "archetypes/watcher.toml"),
+      ~s(name = "watcher"\nskills = []\nwhere = ["*"]\n)
+    )
+
+    File.write!(Path.join(guard, "rails/guard.toml"), """
+    [[statute]]
+    name = "#{@learned_statute}"
+    archetypes = ["guard.watcher"]
+    on = "tool-call"
+    tool = "Bash"
+    action = "git-reset-hard"
+    text = "Guard copy."
+    """)
+
+    paths = [
+      "kungfu/guard/archetypes/watcher.toml",
+      "kungfu/guard/manifest.toml",
+      "kungfu/guard/rails/guard.toml"
+    ]
+
+    File.write!(
+      Path.join(guard, "installed.toml"),
+      "name = \"guard\"\npaths = #{inspect(paths)}\n"
+    )
+
+    commit!(ctx.dir)
+    _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    Gateway.load_law!(%{base_dir: ctx.base, db: ctx.db})
+    statutes = Rails.statutes()
+
+    assert %{archetypes: ["*"], text: "Never discard another agent's work."} =
+             Enum.find(statutes, &(&1.name == @learned_statute))
+
+    assert %{archetypes: ["guard.watcher"], text: "Guard copy."} =
+             Enum.find(statutes, &(&1.name == "guard.#{@learned_statute}"))
+  end
+
+  test "a damaged migration marker refuses boot before schema work", ctx do
+    {base, db} = admitted_base!(ctx.base, ensure_schema: false)
+    sirius_shaped_identity!(base)
+    marker = Path.join(base, "build-owner.json")
+
+    :ok =
+      DB.execute(db, """
+      CREATE TABLE rail_scope_migrations (
+        migrationId TEXT PRIMARY KEY,
+        reportJson  TEXT NOT NULL,
+        completedAt INTEGER NOT NULL
+      )
+      """)
+
+    for {id, report, exception, refusal} <- [
+          {"rail-scope-v1", "{}", ArgumentError, ~r/invalid rail scoping migration completion/},
+          {"rail-scope-v1-identity-deferred", "not json", JSON.DecodeError, ~r/./}
+        ] do
+      {:ok, _} = DB.query(db, "DELETE FROM rail_scope_migrations")
+
+      {:ok, _} =
+        DB.query(db, "INSERT INTO rail_scope_migrations VALUES(?1,?2,1)", [id, report])
+
+      assert_raise exception, refusal, fn ->
+        Gateway.prepare_store_and_law!(%{base_dir: base, db: db})
+      end
+
+      refute File.exists?(marker)
+    end
+  end
+
+  test "a deferred identity whose published law cannot be planned refuses in preflight", ctx do
+    sirius_shaped_identity!(ctx.base)
+    _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+
+    File.write!(
+      Path.join(ctx.dir, ".git/MERGE_HEAD"),
+      git!(ctx.dir, ["rev-parse", "main"]) <> "\n"
+    )
+
+    git!(ctx.dir, ["update-ref", "-d", "refs/heads/tightbeam/upstream"])
+
+    assert_raise ArgumentError, ~r/tightbeam\/upstream/, fn ->
+      RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    end
+  end
+
+  test "a database born with its identity refuses a dirty identity before schema work", ctx do
+    {base, db} = admitted_base!(ctx.base, ensure_schema: false)
+    Tightbeam.FirstRunTour.init_identity!(base, db)
+    File.write!(Path.join(base, "identity/dirty.md"), "operator work")
+
+    assert_raise ArgumentError, ~r/clean identity worktree/, fn ->
+      Gateway.prepare_store_and_law!(%{base_dir: base, db: db})
+    end
+
+    refute File.exists?(Path.join(base, "build-owner.json"))
+  end
+
   test "law published after first boot is still served in the legacy-flat view", ctx do
     sirius_shaped_identity!(ctx.base)
     _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
@@ -299,15 +489,13 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     refute RailScopeMigration.identity_deferred?(ctx.db)
   end
 
-  test "a fresh identity boots without identity writes", ctx do
+  test "a fresh identity completes without identity writes", ctx do
     assert :initialized = Identity.init!(ctx.base)
     before = snapshot(ctx.dir)
 
-    assert RailScopeMigration.first_boot!(ctx.base, ctx.db)["status"] in [
-             "complete",
-             "identity-deferred"
-           ]
-
+    # A current neutral seed needs no conversion, so nothing is deferred.
+    assert RailScopeMigration.first_boot!(ctx.base, ctx.db)["status"] == "complete"
+    refute RailScopeMigration.identity_deferred?(ctx.db)
     assert snapshot(ctx.dir) == before
   end
 
@@ -466,14 +654,17 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     Enum.map(rows, &List.to_tuple/1)
   end
 
-  # Identity refs, worktree status and every worktree file's bytes.
+  # Identity refs, worktree status, the index and every worktree file's bytes.
+  # The status read takes no optional lock, so it cannot refresh the index.
   defp snapshot(dir) do
     files =
       for path <- Path.wildcard(Path.join(dir, "**/*")),
           File.regular?(path),
           do: {path, File.read!(path)}
 
-    {Enum.map(@refs, &git!(dir, ["rev-parse", &1])), git!(dir, ["status", "--porcelain"]), files}
+    {Enum.map(@refs, &git!(dir, ["rev-parse", &1])),
+     git!(dir, ["--no-optional-locks", "status", "--porcelain"]),
+     File.read!(Path.join(dir, ".git/index")), files}
   end
 
   defp commit!(dir) do
