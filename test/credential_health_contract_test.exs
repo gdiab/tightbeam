@@ -96,6 +96,52 @@ defmodule Tightbeam.CredentialHealthContractTest do
       end
     end
 
+    # Frame's runner: argv [client, credential-health, --expect-instance, id], a constructed
+    # environment of PATH, LANG=C and HOME only, cwd /, stdin closed, stderr discarded. Its
+    # checks follow, in its order.
+    test "the FR-2 invocation from / in a constructed environment passes the reader's checks",
+         ctx do
+      refute File.exists?("/.tightbeam-session")
+
+      {stdout, status} =
+        System.cmd(
+          "/usr/bin/env",
+          [
+            "-i",
+            "PATH=/usr/bin:/bin",
+            "LANG=C",
+            "HOME=#{ctx.home}",
+            @cli,
+            "credential-health",
+            "--expect-instance",
+            ctx.instance["id"]
+          ],
+          cd: "/"
+        )
+
+      assert status == 0
+      line = if String.ends_with?(stdout, "\n"), do: binary_part(stdout, 0, byte_size(stdout) - 1)
+      refute is_nil(line) or String.contains?(line, "\n")
+      doc = JSON.decode!(line)
+
+      assert MapSet.new(Map.keys(doc)) ==
+               MapSet.new(~w(result endpoint endpointSource instance version))
+
+      assert doc["result"] == "ok"
+      assert doc["endpointSource"] == "default"
+      assert MapSet.new(Map.keys(doc["endpoint"])) == MapSet.new(~w(host port))
+      assert doc["endpoint"]["host"] in ["127.0.0.1", "::1"]
+      assert is_integer(doc["endpoint"]["port"])
+      assert doc["instance"]["id"] == ctx.instance["id"]
+      assert is_binary(doc["version"]) and doc["version"] != ""
+      # Exactly one occurrence of each key: the reader refuses duplicate keys.
+      for key <- ~w(result endpoint endpointSource instance version) do
+        assert length(String.split(line, ~s("#{key}":))) == 2
+      end
+
+      assert stdout == expected_line(ctx, "ok")
+    end
+
     test "the instance id is the digest of the canonical base dir and the host is the local host",
          ctx do
       canonical = Tightbeam.LiveBaseAdmission.canonical!(ctx.base)
