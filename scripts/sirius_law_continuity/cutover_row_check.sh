@@ -9,8 +9,11 @@
 # usage: cutover_row_check.sh --state-db FILE --ambiguous-rails FILE \
 #          --ambiguous-archetypes FILE --reaction-names FILE
 #
-#   --state-db              a stopped or frozen copy of the installed state.db;
-#                           read only (opened with mode=ro&immutable=1)
+#   --state-db              a single-file copy of the installed state.db
+#                           (sqlite3 .backup or VACUUM INTO), or the file of a
+#                           stopped gateway; refused while FILE-wal or
+#                           FILE-journal holds data, which the read-only open
+#                           (mode=ro&immutable=1) would not see
 #   --ambiguous-rails       names the candidate's legacy-flat plan leaves
 #                           ambiguous, one per line (served_law_preflight.sh
 #                           writes OUT/ambiguous-rails.txt; it may be empty)
@@ -20,11 +23,14 @@
 #                           may name freely (OUT/reaction-names.txt)
 #
 # Prints one "<check>\t<count>" line per check. Needs sqlite3 and GNU realpath.
-# Exit status: 0 every count is 0; 1 some count is not 0; 2 bad input.
+# Exit status: 0 every count is 0; 1 some count is not 0; 2 bad input or a
+# failed run.
 set -eu
+verdict=
+trap 'rc=$?; [ -n "$verdict" ] || [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit 2' EXIT
 
 state_db= rails= archetypes= reactions=
-usage() { sed -n '2,23p' "$0" >&2; exit 2; }
+usage() { sed -n '2,27p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --state-db) state_db=$2; shift 2 ;;
@@ -37,6 +43,9 @@ done
 [ -n "$state_db" ] && [ -n "$rails" ] && [ -n "$archetypes" ] && [ -n "$reactions" ] || usage
 state_db=$(realpath -e "$state_db") || { echo "cannot resolve $state_db" >&2; exit 2; }
 [ -f "$state_db" ] && [ -r "$state_db" ] || { echo "cannot read $state_db" >&2; exit 2; }
+for side in "$state_db-wal" "$state_db-journal"; do
+  [ ! -s "$side" ] || { echo "refusing $state_db: $side holds data; give a single-file copy" >&2; exit 2; }
+done
 
 # A SQL row source of the names in a file; names are checked, never quoted in.
 names_cte() { # file
@@ -98,6 +107,8 @@ printf '%s\n' "$result"
   { echo "expected 12 checks from $state_db" >&2; exit 2; }
 if printf '%s\n' "$result" | awk -F '\t' '$2 != 0 { bad = 1 } END { exit bad ? 0 : 1 }'; then
   echo "cutover row check: FAILED" >&2
+  verdict=1
   exit 1
 fi
 echo "cutover row check: passed"
+verdict=0

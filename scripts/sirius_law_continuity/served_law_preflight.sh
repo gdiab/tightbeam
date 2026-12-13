@@ -11,26 +11,32 @@
 #   --candidate-tree  source tree of the build to install, same requirement
 #   --identity        installed identity git repository; read only (copied);
 #                     refused if it contains a symbolic link
-#   --state-db        a stopped or frozen copy of the installed state.db; read
-#                     only (opened with mode=ro&immutable=1)
+#   --state-db        a single-file copy of the installed state.db (sqlite3
+#                     .backup or VACUUM INTO), or the file of a stopped
+#                     gateway; refused while FILE-wal or FILE-journal holds
+#                     data, which the read-only open (mode=ro&immutable=1)
+#                     would not see
 #   --out             new or empty directory outside --identity, for every
 #                     output and scratch copy
 #
 # Reads the installed rail-scope-v1-identity-deferred report and the active
-# sessions' archetypes from --state-db. Boots each build's identity and law
-# steps on its own copy of --identity with an in-memory database; the candidate
-# also replays its first-boot row pass on the installed rows. Compares the two
-# with served_law_diff.py. Writes OUT/running.json, OUT/candidate.json and, for
+# sessions' archetypes from --state-db. Boots each build on its own copy of
+# --identity with an admitted scratch database: the candidate through its
+# gateway boot step, Gateway.prepare_store_and_law!/2, which it must have; the
+# candidate boots a second copy on the installed rows (the row replay).
+# Compares the two with served_law_diff.py. Writes OUT/running.json, OUT/candidate.json and, for
 # cutover_row_check.sh, OUT/ambiguous-rails.txt, OUT/ambiguous-archetypes.txt
 # and OUT/reaction-names.txt. Needs mix, git, sqlite3, python3 and GNU realpath.
 #
 # Exit status: 0 the candidate passes; 1 a difference, an identity write or a
 # row-replay refusal; 2 bad input or a failed run.
 set -eu
+verdict=
+trap 'rc=$?; [ -n "$verdict" ] || [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit 2' EXIT
 
 here=$(cd "$(dirname "$0")" && pwd)
 live_tree= candidate_tree= identity= state_db= out=
-usage() { sed -n '2,28p' "$0" >&2; exit 2; }
+usage() { sed -n '2,32p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --live-tree) live_tree=$2; shift 2 ;;
@@ -51,6 +57,9 @@ identity=$(realpath -e "$identity") && state_db=$(realpath -e "$state_db") && ou
 [ -z "$(find "$identity" -mindepth 1 -type l -print -quit)" ] ||
   { echo "refusing an identity that contains a symbolic link: $identity" >&2; exit 2; }
 [ -f "$state_db" ] && [ -r "$state_db" ] || { echo "cannot read $state_db" >&2; exit 2; }
+for side in "$state_db-wal" "$state_db-journal"; do
+  [ ! -s "$side" ] || { echo "refusing $state_db: $side holds data; give a single-file copy" >&2; exit 2; }
+done
 case "$out/" in "$identity/"*) echo "--out must be outside --identity" >&2; exit 2 ;; esac
 if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then echo "--out must be new or empty: $out" >&2; exit 2; fi
 mkdir -p "$out"
@@ -65,11 +74,12 @@ sqlite3 -readonly "$db_uri" "SELECT reportJson FROM rail_scope_migrations WHERE 
 sqlite3 -readonly "$db_uri" \
   "SELECT DISTINCT archetype FROM sessions WHERE state='active' ORDER BY 1" >"$out/roles.txt"
 
-# Scratch HOME and base dir, port 0; no inherited Tightbeam, release or Git
-# repository settings, and no system or user Git configuration.
+# Scratch HOME and base dir, port 0; no inherited Tightbeam, release
+# (scripts/production-identity-env) or Git repository settings, and no system
+# or user Git configuration.
 orig_home=$HOME
 for name in $(env | sed -n 's/^\(\(TIGHTBEAM\|RELEASE\|GIT\)_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
-unset XDG_CONFIG_HOME
+unset XDG_CONFIG_HOME ROOTDIR BINDIR
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export MIX_HOME="${MIX_HOME:-$orig_home/.mix}" HEX_HOME="${HEX_HOME:-$orig_home/.hex}"
 export CARGO_HOME="${CARGO_HOME:-$orig_home/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$orig_home/.rustup}"
@@ -95,4 +105,5 @@ probe candidate "$candidate_tree" "$db_uri"
 status=0
 python3 -I "$here/served_law_diff.py" "$out/running.json" "$out/candidate.json" "$out" || status=$?
 [ "$status" -le 1 ] || exit 2
+verdict=$status
 exit "$status"

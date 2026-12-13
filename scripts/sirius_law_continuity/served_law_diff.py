@@ -6,14 +6,17 @@ usage: served_law_diff.py RUNNING_JSON CANDIDATE_JSON OUT_DIR
 Prints every difference and a per-role table. Writes, from the candidate's
 legacy-flat plan, OUT_DIR/ambiguous-rails.txt, OUT_DIR/ambiguous-archetypes.txt
 and OUT_DIR/reaction-names.txt (one name per line) for cutover_row_check.sh.
-Exits 0 only when both runs started from the same identity; the candidate ran
-its identity preflight, deferred, wrote nothing to identity (boot, provisioning
-and row replay), replayed the installed rows without a refusal; and it serves
-exactly the running build's law, in the same order. Exits 1 otherwise.
+Exits 0 only when both runs started from the same identity; the candidate
+booted through its gateway step (Gateway.prepare_store_and_law!/2), kept only
+the deferral marker, wrote nothing to identity (boot, provisioning and row
+replay), booted on the installed rows without a refusal; and it serves exactly
+the running build's law, in the same order. Exits 1 otherwise.
 """
 import json
 import os
 import sys
+
+DEFERRED = ["rail-scope-v1-identity-deferred"]
 
 EQUAL_KEYS = (
     "order",
@@ -37,10 +40,12 @@ def main(running_path, candidate_path, out_dir):
         problems.append("the two runs started from different identity copies")
     if live["live_revision"] != cand["live_revision"]:
         problems.append("the two runs read different tightbeam/live revisions")
-    if cand["preflight"] != "ok":
-        problems.append(f"candidate identity preflight: {cand['preflight']}")
-    if cand["boot_status"] != "identity-deferred" or not cand["identity_deferred"]:
-        problems.append(f"candidate boot status {cand['boot_status']!r}, deferred={cand['identity_deferred']}")
+    if cand["boot_step"] != "gateway":
+        problems.append("candidate has no gateway boot step, Gateway.prepare_store_and_law!/2")
+    if cand["rail_scope_markers"] != DEFERRED or not cand["identity_deferred"]:
+        problems.append(
+            f"candidate boot markers {cand['rail_scope_markers']}, deferred={cand['identity_deferred']}"
+        )
 
     replay = cand.get("row_replay")
     stages = [("boot", cand["identity_after_boot"]), ("provisioning", cand["identity_after_provisioning"])]
@@ -48,8 +53,14 @@ def main(running_path, candidate_path, out_dir):
         problems.append("candidate ran without the row replay")
     else:
         stages.append(("row replay", replay["identity_after"]))
-        if replay["status"] != "identity-deferred" or not replay.get("deferred"):
+        if replay["identity_before"] != cand["identity_before"]:
+            problems.append("the row replay started from a different identity copy")
+        if replay["status"] != "booted":
             problems.append(f"row replay: {replay['status']} {replay.get('error', '')}".rstrip())
+        elif replay["rail_scope_markers"] != DEFERRED or not replay["deferred"]:
+            problems.append(
+                f"row replay markers {replay['rail_scope_markers']}, deferred={replay['deferred']}"
+            )
         print("row replay imported:", ", ".join(f"{t} {n}" for t, n in sorted(replay["imported"].items())))
     for stage, after in stages:
         if after != cand["identity_before"]:
