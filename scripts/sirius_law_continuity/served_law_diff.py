@@ -9,8 +9,9 @@ and OUT_DIR/reaction-names.txt (one name per line) for cutover_row_check.sh.
 Exits 0 only when both runs started from the same identity; the candidate
 booted through its gateway step (Gateway.prepare_store_and_law!/2), kept only
 the deferral marker, wrote nothing to identity (boot, provisioning and row
-replay), booted on the installed rows without a refusal; and it serves exactly
-the running build's law, in the same order. Exits 1 otherwise.
+replay: neither content nor any entry's inode, mode, size or times changed),
+booted on the installed rows without a refusal; and it serves exactly the
+running build's law, in the same order. Exits 1 otherwise.
 """
 import json
 import os
@@ -49,10 +50,15 @@ def main(running_path, candidate_path, out_dir):
 
     replay = cand.get("row_replay")
     stages = [("boot", cand["identity_after_boot"]), ("provisioning", cand["identity_after_provisioning"])]
+    writes = [
+        ("boot", cand["writes_before"], cand["writes_after_boot"]),
+        ("provisioning", cand["writes_before"], cand["writes_after_provisioning"]),
+    ]
     if replay is None:
         problems.append("candidate ran without the row replay")
     else:
         stages.append(("row replay", replay["identity_after"]))
+        writes.append(("row replay", replay["writes_before"], replay["writes_after"]))
         if replay["identity_before"] != cand["identity_before"]:
             problems.append("the row replay started from a different identity copy")
         if replay["status"] != "booted":
@@ -66,6 +72,10 @@ def main(running_path, candidate_path, out_dir):
         if after != cand["identity_before"]:
             changed = sorted(k for k in after if after[k] != cand["identity_before"][k])
             problems.append(f"candidate changed identity at {stage}: {changed}")
+    for stage, before, after in writes:
+        touched = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
+        if touched:
+            problems.append(f"candidate wrote in identity at {stage}: {len(touched)} entries, {touched[:10]}")
 
     le, ce = live["entries"], cand["entries"]
     for name in sorted(set(le) - set(ce)):

@@ -7,7 +7,8 @@
 #          --identity DIR --state-db FILE --out DIR
 #
 #   --live-tree       source tree of the running build (e.g. 3f36485d), deps
-#                     fetched; `MIX_ENV=test mix run` compiles it if needed
+#                     fetched; `MIX_ENV=test mix run` compiles it in place
+#                     (_build, priv) if needed
 #   --candidate-tree  source tree of the build to install, same requirement
 #   --identity        installed identity git repository; read only (copied);
 #                     refused if it contains a symbolic link
@@ -24,9 +25,12 @@
 # --identity with an admitted scratch database: the candidate through its
 # gateway boot step, Gateway.prepare_store_and_law!/2, which it must have; the
 # candidate boots a second copy on the installed rows (the row replay).
-# Compares the two with served_law_diff.py. Writes OUT/running.json, OUT/candidate.json and, for
-# cutover_row_check.sh, OUT/ambiguous-rails.txt, OUT/ambiguous-archetypes.txt
-# and OUT/reaction-names.txt. Needs mix, git, sqlite3, python3 and GNU realpath.
+# Compares the two with served_law_diff.py. Writes OUT/running.json,
+# OUT/candidate.json and, for cutover_row_check.sh, OUT/ambiguous-rails.txt,
+# OUT/ambiguous-archetypes.txt and OUT/reaction-names.txt. Every other write
+# (HOME, TMPDIR, XDG directories) stays under --out, except the build trees'
+# compilation and the Mix and Hex caches. Needs mix, git, sqlite3, python3, GNU
+# find and GNU realpath.
 #
 # Exit status: 0 the candidate passes; 1 a difference, an identity write or a
 # row-replay refusal; 2 bad input or a failed run.
@@ -36,7 +40,7 @@ trap 'rc=$?; [ -n "$verdict" ] || [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit 2' 
 
 here=$(cd "$(dirname "$0")" && pwd)
 live_tree= candidate_tree= identity= state_db= out=
-usage() { sed -n '2,32p' "$0" >&2; exit 2; }
+usage() { sed -n '2,36p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --live-tree) live_tree=$2; shift 2 ;;
@@ -67,11 +71,11 @@ mkdir -p "$out"
 # SQLite URI of an absolute path: %, ? and # are escaped so the path is literal.
 db_uri="file:$(printf '%s' "$state_db" | sed -e 's/%/%25/g' -e 's/?/%3F/g' -e 's/#/%23/g')?mode=ro&immutable=1"
 deferral_where="migrationId='rail-scope-v1-identity-deferred'"
-[ "$(sqlite3 -readonly "$db_uri" "SELECT COUNT(*) FROM rail_scope_migrations WHERE $deferral_where")" = 1 ] ||
+[ "$(sqlite3 -init /dev/null -readonly "$db_uri" "SELECT COUNT(*) FROM rail_scope_migrations WHERE $deferral_where")" = 1 ] ||
   { echo "state.db holds no rail-scope-v1-identity-deferred report" >&2; exit 2; }
-sqlite3 -readonly "$db_uri" "SELECT reportJson FROM rail_scope_migrations WHERE $deferral_where" \
+sqlite3 -init /dev/null -readonly "$db_uri" "SELECT reportJson FROM rail_scope_migrations WHERE $deferral_where" \
   >"$out/deferral.json"
-sqlite3 -readonly "$db_uri" \
+sqlite3 -init /dev/null -readonly "$db_uri" \
   "SELECT DISTINCT archetype FROM sessions WHERE state='active' ORDER BY 1" >"$out/roles.txt"
 
 # Scratch HOME and base dir, port 0; no inherited Tightbeam, release
@@ -79,7 +83,7 @@ sqlite3 -readonly "$db_uri" \
 # or user Git configuration.
 orig_home=$HOME
 for name in $(env | sed -n 's/^\(\(TIGHTBEAM\|RELEASE\|GIT\)_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
-unset XDG_CONFIG_HOME ROOTDIR BINDIR
+unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME ROOTDIR BINDIR
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export MIX_HOME="${MIX_HOME:-$orig_home/.mix}" HEX_HOME="${HEX_HOME:-$orig_home/.hex}"
 export CARGO_HOME="${CARGO_HOME:-$orig_home/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$orig_home/.rustup}"
@@ -87,8 +91,8 @@ export MISE_DATA_DIR="${MISE_DATA_DIR:-$orig_home/.local/share/mise}"
 export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$orig_home/.config/mise}"
 export MISE_CACHE_DIR="${MISE_CACHE_DIR:-$orig_home/.cache/mise}"
 export MISE_STATE_DIR="${MISE_STATE_DIR:-$orig_home/.local/state/mise}"
-export HOME="$out/home" LANG=C.UTF-8 LC_ALL=C.UTF-8 TIGHTBEAM_PORT=0
-mkdir -p "$HOME"
+export HOME="$out/home" TMPDIR="$out/tmp" LANG=C.UTF-8 LC_ALL=C.UTF-8 TIGHTBEAM_PORT=0
+mkdir -p "$HOME" "$TMPDIR"
 
 probe() { # label tree [rows-db-uri]
   base="$out/$1-base"

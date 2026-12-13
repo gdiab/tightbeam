@@ -75,6 +75,19 @@ identity_snapshot = fn dir ->
   }
 end
 
+# Every entry of one copy, its root included: inode, mode, size and
+# nanosecond modification and change times. Any write in place moves one of
+# them, even one that leaves the same bytes or removes what it created (the
+# directory's times move). Comparable only within the same copy.
+write_stamps = fn dir ->
+  {output, 0} = System.cmd("find", [dir, "-printf", "%P\t%y %i %m %s %T@ %C@\n"])
+
+  for line <- String.split(output, "\n", trim: true), into: %{} do
+    [path, stamp] = String.split(line, "\t", parts: 2)
+    {if(path == "", do: ".", else: path), stamp}
+  end
+end
+
 # A database on BASE_DIR/state.db that the base admission accepts, with schema.
 admitted_db! = fn base_dir ->
   package = base_dir <> "-payload"
@@ -125,6 +138,7 @@ markers! = fn db ->
 end
 
 before = identity_snapshot.(dir)
+writes_before = write_stamps.(dir)
 live_revision = git.(["rev-parse", "tightbeam/live"], dir)
 
 # The row replay boots its own copy, taken before any boot here.
@@ -135,7 +149,9 @@ if rows_db_uri do
   {_, 0} = System.cmd("cp", ["-a", dir <> "/.", Path.join(replay_base, "identity")])
 end
 
-replay_before = rows_db_uri && identity_snapshot.(Path.join(replay_base, "identity"))
+replay_dir = Path.join(replay_base, "identity")
+replay_before = rows_db_uri && identity_snapshot.(replay_dir)
+replay_writes_before = rows_db_uri && write_stamps.(replay_dir)
 
 db = admitted_db!.(base)
 
@@ -148,15 +164,21 @@ db = admitted_db!.(base)
 
 :ok = boot!.(base, db)
 after_boot = identity_snapshot.(dir)
+writes_after_boot = write_stamps.(dir)
 :ok = AdminProjection.bootstrap_served(db, base)
 after_provisioning = identity_snapshot.(dir)
+writes_after_provisioning = write_stamps.(dir)
 
 # Every field of every served entry, without the fields that name scratch paths.
+# Only scratch paths are rewritten: the base, and the law export beneath it
+# (`<base>/.identity-law-<uuid>`), which no law text can contain.
+law_export = Regex.compile!(Regex.escape(base <> "/.identity-law-") <> "[0-9a-f-]{36}")
+
 norm = fn term ->
   term
   |> inspect(limit: :infinity, printable_limit: :infinity, custom_options: [sort_maps: true])
+  |> then(&Regex.replace(law_export, &1, "<BASE>/.identity-law-X"))
   |> String.replace(base, "<BASE>")
-  |> then(&Regex.replace(~r/\.identity-law-[0-9A-Za-z-]+/, &1, ".identity-law-X"))
 end
 
 volatile = [:source, :base_dir, :identity_manifest_sha]
@@ -315,7 +337,9 @@ row_replay =
     Map.merge(result, %{
       "imported" => imported,
       "identity_before" => replay_before,
-      "identity_after" => identity_snapshot.(Path.join(replay_base, "identity"))
+      "identity_after" => identity_snapshot.(replay_dir),
+      "writes_before" => replay_writes_before,
+      "writes_after" => write_stamps.(replay_dir)
     })
   end
 
@@ -328,6 +352,9 @@ result =
     "identity_before" => before,
     "identity_after_boot" => after_boot,
     "identity_after_provisioning" => after_provisioning,
+    "writes_before" => writes_before,
+    "writes_after_boot" => writes_after_boot,
+    "writes_after_provisioning" => writes_after_provisioning,
     "row_replay" => row_replay
   })
 

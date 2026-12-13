@@ -65,7 +65,7 @@ react=$(names_cte "$reactions")
 # SQLite URI of an absolute path: %, ? and # are escaped so the path is literal.
 db_uri="file:$(printf '%s' "$state_db" | sed -e 's/%/%25/g' -e 's/?/%3F/g' -e 's/#/%23/g')?mode=ro&immutable=1"
 
-result=$(sqlite3 -readonly -separator '	' "$db_uri" <<SQL
+result=$(sqlite3 -init /dev/null -readonly -separator '	' "$db_uri" <<SQL
 WITH amb(name) AS ($amb), arch(name) AS ($arch), react(name) AS ($react),
 -- A pending wake refuses only on an undotted name that is not a reaction.
 wake_amb(name) AS (SELECT name FROM amb WHERE instr(name, '.') = 0 AND name NOT IN (SELECT name FROM react))
@@ -103,9 +103,20 @@ SQL
 ) || { echo "sqlite3 failed on $state_db" >&2; exit 2; }
 
 printf '%s\n' "$result"
-[ "$(printf '%s\n' "$result" | grep -c .)" -eq 12 ] ||
-  { echo "expected 12 checks from $state_db" >&2; exit 2; }
-if printf '%s\n' "$result" | awk -F '\t' '$2 != 0 { bad = 1 } END { exit bad ? 0 : 1 }'; then
+# Every line must be "<check><tab><count>"; anything else is a failed run.
+tab=$(printf '\t') lines=0 bad=0
+while IFS=$tab read -r check count; do
+  lines=$((lines + 1))
+  case $count in
+    0) ;;
+    '' | *[!0-9]*) echo "unexpected check line from $state_db: $check" >&2; exit 2 ;;
+    *) bad=1 ;;
+  esac
+done <<COUNTS
+$result
+COUNTS
+[ "$lines" -eq 12 ] || { echo "expected 12 checks from $state_db, got $lines" >&2; exit 2; }
+if [ "$bad" -ne 0 ]; then
   echo "cutover row check: FAILED" >&2
   verdict=1
   exit 1
