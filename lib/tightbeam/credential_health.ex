@@ -23,10 +23,10 @@ defmodule Tightbeam.CredentialHealth do
     }
   end
 
-  # The instance is derived once from the composition root's base dir, when the router's
-  # listener starts, as 0.1.16's gateway did at boot. `Tightbeam.Gateway` (core) cannot
-  # compute it itself without depending upward on this wire-layer module. An explicit
-  # instance is kept.
+  # `Tightbeam.Gateway` reaches this through `Tightbeam.Wire.Router.init/1` while composing
+  # its listener, so the instance is derived once per boot from the base dir, as in 0.1.16
+  # (the gateway, a core module, cannot call this wire-layer module directly). A listener
+  # start runs `init` again; an instance already in the deps is kept.
   @doc false
   @spec put_instance(keyword() | map()) :: keyword() | map()
   def put_instance(deps) do

@@ -6,7 +6,8 @@ defmodule Tightbeam.CredentialHealthCompositionTest do
   already carry the instance, and a restarted listener must report it unchanged.
 
   The fixture follows `Tightbeam.ModelSelectionRingDownTest`: an admitted guarded
-  base, a published identity and fixture harness binaries, then `Gateway.children/1`.
+  base, a published identity and fixture harness binaries, then the gateway's
+  composition, both standalone (`Gateway.children/1`) and as production boots it.
   """
   use Tightbeam.TestCase, async: false
 
@@ -62,6 +63,9 @@ defmodule Tightbeam.CredentialHealthCompositionTest do
     on_exit(fn -> File.rm_rf!(scratch) end)
     runtime = Tightbeam.GuardRuntimeFixture.prepare!(scratch, "credential_health_unused.exs")
     base = runtime.base
+    # Production's cwd is the process cwd, not the base dir; keep them apart.
+    cwd = Path.join(scratch, "work")
+    File.mkdir_p!(cwd)
     db_name = :"credential_health_composition_db_#{System.unique_integer([:positive])}"
 
     db =
@@ -114,7 +118,7 @@ defmodule Tightbeam.CredentialHealthCompositionTest do
 
     config = %{
       base_dir: base,
-      cwd: base,
+      cwd: cwd,
       db: db,
       port: 0,
       default_harness: :fixture,
@@ -130,8 +134,25 @@ defmodule Tightbeam.CredentialHealthCompositionTest do
     %{base: base, config: config}
   end
 
-  test "the composed listener carries the boot instance and keeps it across a restart", ctx do
-    listener = ctx.config |> Gateway.children() |> listener_child!()
+  test "standalone composition carries the boot instance and keeps it across a restart",
+       ctx do
+    ctx.config |> Gateway.children() |> assert_boot_instance_kept(ctx)
+  end
+
+  # The production boot path: `Tightbeam.Boot` prepares the store and law, then
+  # `Tightbeam.Application` composes the runtime through `runtime_after_preflight/2`.
+  test "the production composition carries the boot instance and keeps it across a restart",
+       ctx do
+    :ok = Gateway.prepare_store_and_law!(ctx.config)
+    {children, _bind_owner} = Gateway.runtime_after_preflight(ctx.config)
+    assert_boot_instance_kept(children, ctx)
+  end
+
+  # After the host is renamed and the base dir's path turned into a symlink loop, a
+  # restarted listener must neither report new values nor derive again (any
+  # derivation would now raise "excessive path links"): it keeps the boot instance.
+  defp assert_boot_instance_kept(children, ctx) do
+    listener = listener_child!(children)
     %{start: {Tightbeam.ListenerLifecycle, :start_listener, [opts, _owner]}} = listener
     {Tightbeam.Wire.Router, deps} = Keyword.fetch!(opts, :plug)
 
@@ -157,6 +178,8 @@ defmodule Tightbeam.CredentialHealthCompositionTest do
     assert health(first, deps.cli_token) == boot_instance
 
     Application.put_env(:tightbeam, :local_host_name, "renamed-after-boot")
+    File.rename!(canonical, canonical <> "-moved")
+    File.ln_s!(canonical, canonical)
     monitor = Process.monitor(first)
     Process.exit(first, :kill)
     assert_receive {:DOWN, ^monitor, :process, ^first, :killed}, 5_000

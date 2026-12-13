@@ -452,8 +452,8 @@ defmodule Tightbeam.CredentialHealthContractTest do
   end
 
   describe "production mount" do
-    # The gateway hands Bandit its router deps as a map, wrapped by ListenerLifecycle,
-    # without calling Router.init itself.
+    # Map deps mounted through ListenerLifecycle, as the gateway mounts them, get an
+    # instance from the listener's own Router.init when they arrive without one.
     test "the gateway's listener wrapper derives the instance from map deps", ctx do
       registry = start_registry()
       owner = start_supervised!({Tightbeam.ListenerLifecycle, name: nil, emit: fn _ -> :ok end})
