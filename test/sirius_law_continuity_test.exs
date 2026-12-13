@@ -19,6 +19,8 @@ defmodule Tightbeam.SiriusLawContinuityTest do
   @briefing_rule "harklight-decision-request-briefing"
   @briefing_path "rules/harklight-decision-request-briefing.toml"
   @roles ["#{@bundle}.coder", "#{@bundle}.reviewer", "reviewer-code", "reviewer-spec", "default"]
+  # A kungfu-qualified live role; organization-wide law must reach it too.
+  @kungfu_role "uncle-enzo.exec"
   @refs ["main", "tightbeam/live", "tightbeam/upstream", "tightbeam/product-baseline"]
   @seeds ~w(rails/github-auth.toml rails/tightbeam-probe.toml rules/row-reaction-handoff.toml rules/row-reaction-work-items.toml)
 
@@ -106,6 +108,9 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     sirius_shaped_identity!(base)
     insert_sessions!(db)
     dir = Path.join(base, "identity")
+    # A tracked file with a stale cached stat: a status run that may take
+    # optional locks would refresh and rewrite the index.
+    File.touch!(Path.join(dir, "rails/po-display.toml"), System.os_time(:second) - 3600)
     before = snapshot(dir)
 
     assert :ok = Gateway.prepare_store_and_law!(%{base_dir: base, db: db})
@@ -117,17 +122,24 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     assert {:ok, [["rail-scope-v1-identity-deferred"]]} =
              DB.query(db, "SELECT migrationId FROM rail_scope_migrations")
 
-    served = served_law(@roles)
+    roles = [@kungfu_role | @roles]
+    served = served_law(roles)
     baseline = baseline_entries()
 
-    for role <- @roles do
+    for role <- roles do
       assert baseline -- served[role] == [], "#{role} misses #{inspect(baseline -- served[role])}"
+    end
+
+    # Released statutes are served as 0.1.16 wrote them, enforcement included.
+    for file <- ["rails/engineering.toml", "rails/po-display.toml"] do
+      %{"statute" => [written]} = Toml.decode!(File.read!(Path.join(dir, file)))
+      assert_served_as_written!(written)
     end
 
     # A restart serves the same law and still writes nothing.
     assert :ok = Gateway.prepare_store_and_law!(%{base_dir: base, db: db})
     assert snapshot(dir) == before
-    assert served_law(@roles) == served
+    assert served_law(roles) == served
   end
 
   # Schema work publishes the new build-owner marker, after which the previous
@@ -494,9 +506,136 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     before = snapshot(ctx.dir)
 
     # A current neutral seed needs no conversion, so nothing is deferred.
-    assert RailScopeMigration.first_boot!(ctx.base, ctx.db)["status"] == "complete"
+    assert %{"status" => "complete"} = report = RailScopeMigration.first_boot!(ctx.base, ctx.db)
     refute RailScopeMigration.identity_deferred?(ctx.db)
     assert snapshot(ctx.dir) == before
+
+    # Once complete, boot reads no deferral, so preflight ignores a damaged one.
+    {:ok, _} =
+      DB.query(
+        ctx.db,
+        "INSERT INTO rail_scope_migrations VALUES('rail-scope-v1-identity-deferred','not json',1)"
+      )
+
+    assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    assert RailScopeMigration.first_boot!(ctx.base, ctx.db) == report
+  end
+
+  # Provisioning reads identity status on every boot. A stale cached stat must
+  # not make that read rewrite the index.
+  test "identity status leaves a stale index unwritten", ctx do
+    sirius_shaped_identity!(ctx.base)
+    File.touch!(Path.join(ctx.dir, "rails/po-display.toml"), System.os_time(:second) - 3600)
+    before = snapshot(ctx.dir)
+
+    assert %{state: :ready, conflicting_paths: []} = Identity.status(ctx.base)
+    assert snapshot(ctx.dir) == before
+  end
+
+  # A real relearn conflict leaves the index dirty. A deferred base keeps
+  # serving tightbeam/live and does not re-plan main while the merge is open.
+  test "a conflicted relearn merge on a deferred base boots and keeps serving live", ctx do
+    sirius_shaped_identity!(ctx.base)
+    deferred = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    git!(ctx.dir, ["branch", "side", "main"])
+
+    po = Path.join(ctx.dir, "rails/po-display.toml")
+    File.write!(po, String.replace(File.read!(po), "Organization statute.", "Main edit."))
+    commit!(ctx.dir)
+
+    git!(ctx.dir, ["checkout", "-q", "side"])
+    File.write!(po, String.replace(File.read!(po), "Organization statute.", "Side edit."))
+    git!(ctx.dir, ["commit", "-qam", "side edit"])
+    git!(ctx.dir, ["checkout", "-q", "main"])
+
+    assert {_out, 1} =
+             System.cmd("git", ["merge", "side"],
+               cd: ctx.dir,
+               env: git_env(),
+               stderr_to_stdout: true
+             )
+
+    assert File.regular?(Path.join(ctx.dir, ".git/MERGE_HEAD"))
+    refute git!(ctx.dir, ["--no-optional-locks", "status", "--porcelain"]) == ""
+
+    assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+
+    assert %{"status" => "identity-deferred", "source_revision" => revision} =
+             RailScopeMigration.first_boot!(ctx.base, ctx.db)
+
+    assert revision == deferred["source_revision"]
+
+    Gateway.load_law!(%{base_dir: ctx.base, db: ctx.db})
+    statutes = Rails.statutes()
+
+    assert %{text: "Main edit.", archetypes: ["*"]} =
+             Enum.find(statutes, &(&1.name == @org_statute))
+
+    assert %{archetypes: ["*"]} = Enum.find(statutes, &(&1.name == @learned_statute))
+  end
+
+  # Sirius holds live rail_remedy_episodes naming flat learned rules. Law keeps
+  # serving those bare names, so the deferred first boot leaves the rows bare;
+  # the official conversion would qualify them.
+  test "a deferred first boot leaves rail state naming flat learned law bare", ctx do
+    sirius_shaped_identity!(ctx.base)
+
+    {:ok, _} =
+      DB.query(
+        ctx.db,
+        "INSERT INTO rail_remedy_episodes(statute,subject,status,occurrence,rewakeCount,claimToken,openedAt) VALUES(?1,'subject-1','live',1,0,'claim-1',1)",
+        [@learned_rule]
+      )
+
+    assert %{"status" => "identity-deferred"} = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+
+    assert {:ok, [[@learned_rule]]} =
+             DB.query(
+               ctx.db,
+               "SELECT statute FROM rail_remedy_episodes WHERE subject='subject-1'"
+             )
+
+    assert RailScopeMigration.plan!(ctx.base).rail_map[@learned_rule] ==
+             "#{@bundle}.#{@learned_rule}"
+  end
+
+  # A flat learned rule comparing a foreign archetype stops only in the
+  # official view. Boot defers in the legacy-flat view, so preflight plans in
+  # that view too, with and without an open merge.
+  test "preflight plans in the view that first boot uses", ctx do
+    sirius_shaped_identity!(ctx.base)
+
+    File.write!(Path.join(ctx.dir, "rules/foreign.toml"), """
+    [[rule]]
+    name = "no-reviewer-spawn"
+    verb = "spawn"
+    text = "Fixture foreign comparison."
+    deny_when = [{ fact = "spawn.archetype", op = "eq", value = "reviewer-code" }]
+    """)
+
+    receipt = Path.join(ctx.dir, "kungfu/#{@bundle}/installed.toml")
+
+    File.write!(
+      receipt,
+      String.replace(
+        File.read!(receipt),
+        ~s("rules/delivery.toml"),
+        ~s("rules/delivery.toml", "rules/foreign.toml")
+      )
+    )
+
+    commit!(ctx.dir)
+    assert RailScopeMigration.plan!(ctx.base).stops != []
+
+    assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    assert %{"status" => "identity-deferred"} = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+
+    File.write!(
+      Path.join(ctx.dir, ".git/MERGE_HEAD"),
+      git!(ctx.dir, ["rev-parse", "main"]) <> "\n"
+    )
+
+    assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
   end
 
   # Sirius-shaped 0.1.16 identity: the agentic-engineering receipt claims flat
@@ -613,6 +752,24 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
   # The law the gateway serves now, per archetype: every loaded statute, rule,
   # policy and reaction whose scope covers that archetype.
+  defp assert_served_as_written!(written) do
+    statute = Enum.find(Rails.statutes(), &(&1.name == written["name"]))
+    assert %{archetypes: ["*"]} = statute
+
+    for {key, value} <- Map.delete(written, "archetypes") do
+      served =
+        case Map.fetch!(statute, String.to_existing_atom(key)) do
+          atom when is_atom(atom) and not is_nil(atom) ->
+            atom |> Atom.to_string() |> String.replace("_", "-")
+
+          other ->
+            other
+        end
+
+      assert served == value, "#{written["name"]} serves #{key} = #{inspect(served)}"
+    end
+  end
+
   defp served_law(roles) do
     snapshot = Rules.effective_snapshot()
 
@@ -673,15 +830,17 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     git!(dir, ["update-ref", "refs/heads/tightbeam/live", git!(dir, ["rev-parse", "main"])])
   end
 
-  defp git!(dir, args) do
-    env = [
+  defp git_env do
+    [
       {"GIT_AUTHOR_NAME", "Tightbeam Fixture"},
       {"GIT_AUTHOR_EMAIL", "fixture@tightbeam.local"},
       {"GIT_COMMITTER_NAME", "Tightbeam Fixture"},
       {"GIT_COMMITTER_EMAIL", "fixture@tightbeam.local"}
     ]
+  end
 
-    case System.cmd("git", args, cd: dir, env: env, stderr_to_stdout: true) do
+  defp git!(dir, args) do
+    case System.cmd("git", args, cd: dir, env: git_env(), stderr_to_stdout: true) do
       {output, 0} -> String.trim(output)
       {output, status} -> raise "git #{Enum.join(args, " ")} failed (#{status}): #{output}"
     end

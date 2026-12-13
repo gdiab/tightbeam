@@ -170,11 +170,15 @@ defmodule Tightbeam.Identity.RailScopeMigration do
     end
   end
 
-  # The markers `first_boot!/2` reads, decoded the same way. Before schema work
+  # The markers `first_boot!/2` reads, decoded the same way and only when it
+  # reads them: a completed migration reads no deferral. Before schema work
   # the marker table can be absent (a new or older database); that database
   # has recorded neither marker.
   defp markers_before_schema!(db) do
-    {completed_report_from_db!(db), deferral_report_from_db!(db)}
+    case completed_report_from_db!(db) do
+      {:complete, _report} = complete -> {complete, nil}
+      :not_complete -> {:not_complete, deferral_report_from_db!(db)}
+    end
   rescue
     error in ArgumentError ->
       if Exception.message(error) =~ "no such table: rail_scope_migrations",

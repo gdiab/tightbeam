@@ -3188,8 +3188,10 @@ defmodule Tightbeam.Identity do
     end
   end
 
+  # Status is read on every boot. Plumbing `diff-files` never refreshes the
+  # index; porcelain `diff` rewrites a stale one even without optional locks.
   defp conflict_paths(dir) do
-    git_output!(dir, ["diff", "--name-only", "--diff-filter=U"])
+    git_output!(dir, ["diff-files", "--name-only", "--diff-filter=U"])
     |> String.split("\n", trim: true)
   end
 
