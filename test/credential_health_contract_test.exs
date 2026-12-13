@@ -398,6 +398,36 @@ defmodule Tightbeam.CredentialHealthContractTest do
     end
   end
 
+  describe "server classes the client does not know" do
+    test "a result outside ok, auth_failed and revoked is unavailable with null server fields",
+         ctx do
+      for result <- ["weird", "OK", "unavailable", "instance_mismatch", ""] do
+        body =
+          JSON.encode!(%{
+            schemaVersion: 1,
+            result: result,
+            instance: ctx.instance,
+            version: CliCompatibility.required_version()
+          })
+
+        port = fixed_body_server(body)
+
+        File.write!(
+          Path.join(ctx.base, "gateway.json"),
+          JSON.encode!(%{port: port, cliToken: @org_token})
+        )
+
+        outcome = invoke(ctx, [])
+        assert outcome.status == 1, inspect(result)
+
+        assert outcome.stdout ==
+                 ~s({"endpoint":{"host":"127.0.0.1","port":#{port}},"endpointSource":"default",) <>
+                   ~s("instance":null,"result":"unavailable","version":null}\n),
+               inspect(result)
+      end
+    end
+  end
+
   defmodule FixedBody do
     @moduledoc false
     @behaviour Plug
