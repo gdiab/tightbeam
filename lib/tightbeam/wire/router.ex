@@ -270,6 +270,9 @@ defmodule Tightbeam.Wire.Router do
                   )
 
   @impl Plug
+  def init(opts), do: Tightbeam.CredentialHealth.put_instance(opts)
+
+  @impl Plug
   def call(conn, opts) do
     Tightbeam.Wire.RequestObservation.call(conn, fn conn ->
       conn

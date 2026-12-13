@@ -23,6 +23,24 @@ defmodule Tightbeam.CredentialHealth do
     }
   end
 
+  # The instance is derived once from the composition root's base dir, when the router's
+  # listener starts, as 0.1.16's gateway did at boot. `Tightbeam.Gateway` (core) cannot
+  # compute it itself without depending upward on this wire-layer module. An explicit
+  # instance is kept.
+  @doc false
+  @spec put_instance(keyword() | map()) :: keyword() | map()
+  def put_instance(deps) do
+    with nil <- deps[:credential_health_instance],
+         base_dir when is_binary(base_dir) <- deps[:base_dir] do
+      put_dep(deps, :credential_health_instance, instance(base_dir))
+    else
+      _ -> deps
+    end
+  end
+
+  defp put_dep(deps, key, value) when is_map(deps), do: Map.put(deps, key, value)
+  defp put_dep(deps, key, value) when is_list(deps), do: Keyword.put(deps, key, value)
+
   @spec handle(Plug.Conn.t(), map()) :: Plug.Conn.t()
   def handle(conn, deps) do
     case admit(deps[:conn_registry] || ConnRegistry) do
@@ -79,7 +97,7 @@ defmodule Tightbeam.CredentialHealth do
       end
 
     # Bound outside the guard: `deps[...]` is Access.get/2, which a guard cannot call.
-    instance = deps_instance(deps)
+    instance = deps[:credential_health_instance]
 
     case result do
       {:ok, result_class} when is_map(instance) ->
@@ -102,22 +120,6 @@ defmodule Tightbeam.CredentialHealth do
 
       {:ok, _result_class} ->
         terminal(conn, 503, "unavailable")
-    end
-  end
-
-  # The gateway's router deps carry its base dir. The instance is derived from it here,
-  # in the wire layer, rather than precomputed by `Tightbeam.Gateway` (core), which
-  # must not depend upward on this module. An explicit instance still wins.
-  defp deps_instance(deps) do
-    case deps[:credential_health_instance] do
-      nil ->
-        case deps[:base_dir] do
-          base_dir when is_binary(base_dir) -> instance(base_dir)
-          _ -> nil
-        end
-
-      instance ->
-        instance
     end
   end
 
