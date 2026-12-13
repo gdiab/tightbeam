@@ -395,6 +395,43 @@ defmodule Tightbeam.CredentialHealthContractTest do
     end
   end
 
+  describe "instance fixed at start" do
+    # 0.1.16 computed the instance once at gateway boot. A host-name change after the
+    # router starts must not change what it reports.
+    test "the instance is derived when the router starts, not per request", ctx do
+      previous = Application.get_env(:tightbeam, :local_host_name)
+
+      on_exit(fn ->
+        if is_nil(previous),
+          do: Application.delete_env(:tightbeam, :local_host_name),
+          else: Application.put_env(:tightbeam, :local_host_name, previous)
+      end)
+
+      registry = :"credential_health_contract_start_#{System.unique_integer([:positive])}"
+      start_supervised!({ConnRegistry, name: registry}, id: registry)
+
+      router =
+        Router.init(
+          db: nil,
+          base_dir: ctx.base,
+          cli_token: @org_token,
+          conn_registry: registry,
+          handlers: %{},
+          diagnostics_emit: fn _record -> :accepted end
+        )
+
+      Application.put_env(:tightbeam, :local_host_name, "renamed-after-start")
+
+      response =
+        Plug.Test.conn(:get, "/agent/credential-health")
+        |> Plug.Conn.put_req_header("authorization", "Bearer #{@org_token}")
+        |> Router.call(router)
+
+      assert response.status == 200
+      assert JSON.decode!(response.resp_body)["instance"] == ctx.instance
+    end
+  end
+
   describe "absent credentials" do
     test "a missing or malformed bearer is auth_failed without any session lookup", ctx do
       parent = self()
