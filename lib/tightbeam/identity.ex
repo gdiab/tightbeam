@@ -336,9 +336,10 @@ defmodule Tightbeam.Identity do
     if File.dir?(Path.join(identity_dir, ".git")) do
       verify_required_refs!(identity_dir)
 
-      if required_ref_exists?(identity_dir, "main"),
-        do: maybe_mint_grandfather_receipt!(identity_dir)
-
+      # Sirius law continuity: boot never writes an existing identity repository.
+      # A pending agentic-engineering grandfather receipt is minted only by the
+      # operator's explicit relearn, so main, tightbeam/live and
+      # tightbeam/upstream stay byte-identical across the upgrade's first boot.
       :noop
     else
       if seed == :tour_guide and File.lstat(identity_dir) != {:error, :enoent} do
@@ -1408,12 +1409,12 @@ defmodule Tightbeam.Identity do
     init!(base_dir)
     dir = identity_dir(base_dir)
 
-    if grandfather_receipt_pending?(dir) do
-      raise ArgumentError,
-            "identity relearn is unavailable while the agentic-engineering grandfather receipt mint is pending"
-    end
-
     require_clean_main!(dir)
+
+    # The receipt boot no longer mints is minted here, at the operator's explicit
+    # relearn, before the relearn reads tightbeam/live.
+    if grandfather_receipt_pending?(dir), do: mint_grandfather_receipt!(dir)
+
     expected_prior = git_output!(dir, ["rev-parse", @live])
     upstream_prior = git_output!(dir, ["rev-parse", @upstream])
     product_base = product_base_info(dir, upstream_prior, expected_prior)
@@ -2707,20 +2708,18 @@ defmodule Tightbeam.Identity do
     end
   end
 
-  defp maybe_mint_grandfather_receipt!(dir) do
-    if grandfather_receipt_pending?(dir) do
-      if merge_pending?(dir) or git_output!(dir, ["status", "--porcelain"]) != "" do
-        Logger.warning(
-          "agentic-engineering grandfather receipt mint deferred: identity main is dirty or a merge is pending; retrying next boot"
-        )
-      else
-        receipt = grandfather_receipt(dir)
-        write_receipt!(dir, receipt)
-        git!(dir, ["add", "-A", "--", receipt_path(receipt.name)])
-        git!(dir, ["commit", "-m", "learn-receipt: agentic-engineering"], "tightbeam")
-        publish_live_unmarked!(dir)
-      end
+  defp mint_grandfather_receipt!(dir) do
+    if merge_pending?(dir) or git_output!(dir, ["status", "--porcelain"]) != "" do
+      raise ArgumentError,
+            "identity relearn is unavailable while identity main is dirty or a merge is pending: " <>
+              "the agentic-engineering grandfather receipt cannot be minted"
     end
+
+    receipt = grandfather_receipt(dir)
+    write_receipt!(dir, receipt)
+    git!(dir, ["add", "-A", "--", receipt_path(receipt.name)])
+    git!(dir, ["commit", "-m", "learn-receipt: agentic-engineering"], "tightbeam")
+    publish_live_unmarked!(dir)
   end
 
   defp grandfather_receipt_pending?(dir) do

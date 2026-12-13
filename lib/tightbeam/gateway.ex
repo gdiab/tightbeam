@@ -143,8 +143,10 @@ defmodule Tightbeam.Gateway do
       before_schema.()
       schema_opts = Map.take(config, [:provider_accounts_enabled]) |> Map.to_list()
       :ok = Schema.ensure_all(db, schema_opts)
-      :ok = Tightbeam.Identity.remove_obsolete_briefing_placeholder!(config.base_dir)
-      _ = Tightbeam.Identity.RailScopeMigration.run!(config.base_dir, db)
+      # Sirius law continuity: boot writes nothing to identity. The rail-scope
+      # identity conversion and the briefing-placeholder cleanup wait for an
+      # explicit operator choice; law is served in the legacy-flat view.
+      _ = Tightbeam.Identity.RailScopeMigration.first_boot!(config.base_dir, db)
       load_law!(config)
       :ok
     end)
@@ -6469,9 +6471,10 @@ defmodule Tightbeam.Gateway do
   @spec load_law!(config(), Enumerable.t() | nil) :: [Rules.rule()]
   def load_law!(config, verbs \\ nil) do
     verbs = verbs || config |> handlers() |> Map.keys()
+    db = Map.get(config, :db, Tightbeam.DB)
 
     rules =
-      Identity.with_recovery_law!(config.base_dir, fn law_base, revision ->
+      Identity.RailScopeMigration.with_served_law!(config.base_dir, db, fn law_base, revision ->
         Archetypes.load!(law_base)
         Rails.load!(law_base)
         Tightbeam.RuleReferences.warn!(Path.join(law_base, "identity"))
@@ -6483,7 +6486,7 @@ defmodule Tightbeam.Gateway do
         )
       end)
 
-    Tightbeam.RowReactions.recover(Map.get(config, :db, Tightbeam.DB))
+    Tightbeam.RowReactions.recover(db)
     Tightbeam.CoordinatorHoldDecisions.changed()
     rules
   end

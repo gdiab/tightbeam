@@ -14,6 +14,9 @@ defmodule Tightbeam.Identity.RailScopeMigration do
 
   @report_name "rail-scope-migration-report.json"
   @migration_id "rail-scope-v1"
+  # Sirius law continuity: first boot converts the database rows only; the
+  # identity conversion waits for an explicit operator choice.
+  @deferral_id "rail-scope-v1-identity-deferred"
   # One reaction name per seed file: the file is planted once and carries all
   # of its reactions.
   @seed_reactions %{
@@ -67,6 +70,167 @@ defmodule Tightbeam.Identity.RailScopeMigration do
         else
           run_clean_identity!(base_dir, db, dir, report_path)
         end
+    end
+  end
+
+  @doc """
+  First boot for the Sirius law-continuity build. It never writes identity:
+  `main`, `tightbeam/live`, `tightbeam/upstream`, the worktree and the index
+  are left as they are.
+
+  A plan that leaves identity unchanged completes the migration in the
+  database. A plan that would change identity applies only the database row
+  qualification and records a deferral; `with_served_law!/3` then serves the
+  conversion from a scratch export. A plan with stops refuses boot before any
+  write, as `run!/2` does.
+  """
+  @spec first_boot!(String.t(), DB.server()) :: map()
+  def first_boot!(base_dir, db \\ DB) when is_binary(base_dir) do
+    dir = Path.join(base_dir, "identity")
+    report_path = Path.join(base_dir, @report_name)
+
+    with :not_complete <- completed_report_from_db!(db) do
+      deferral = deferral_report_from_db!(db)
+
+      cond do
+        not File.regular?(Path.join([dir, ".git", "MERGE_HEAD"])) ->
+          first_boot_plan!(base_dir, db, dir, report_path)
+
+        # An explicit relearn left a merge open on a deferred identity; keep
+        # serving the published revision, as stock does after completion.
+        deferral != nil ->
+          deferral
+
+        true ->
+          stop_pending_merge!(report_path)
+      end
+    else
+      {:complete, report} -> report
+    end
+  end
+
+  defp first_boot_plan!(base_dir, db, dir, report_path) do
+    {revision, plan} =
+      try do
+        revision = preflight_repository!(dir)
+        {revision, plan!(base_dir, dir, revision, law_view: :legacy_flat)}
+      rescue
+        error ->
+          write_failure_report!(report_path, nil, error)
+          reraise error, __STACKTRACE__
+      end
+
+    if plan.stops != [] do
+      write_report!(report_path, report(plan, revision, "stopped"))
+
+      raise ArgumentError,
+            "rail scoping migration stopped; see #{report_path}: #{stop_summary(plan.stops)}"
+    end
+
+    {status, result_revision} =
+      if plan.identity_changed?, do: {"identity-deferred", nil}, else: {"complete", revision}
+
+    case DB.transaction(db, fn txn ->
+           case completed_report_from_txn!(txn) do
+             {:complete, existing} ->
+               existing
+
+             :not_complete ->
+               rows = migrate_rows!(txn, plan.name_map, plan.rail_map, plan.reaction_names)
+
+               final =
+                 report(
+                   %{
+                     plan
+                     | result_revision: result_revision,
+                       rewritten_names: plan.rewritten_names ++ rows
+                   },
+                   revision,
+                   status
+                 )
+
+               if status == "complete",
+                 do: store_completed_report!(txn, final),
+                 else:
+                   Txn.q(
+                     txn,
+                     "INSERT OR REPLACE INTO rail_scope_migrations(migrationId,reportJson,completedAt) VALUES(?1,?2,?3)",
+                     [@deferral_id, JSON.encode!(final), System.system_time(:millisecond)]
+                   )
+
+               final
+           end
+         end) do
+      {:ok, final} ->
+        write_report!(report_path, final)
+        final
+
+      {:error, error} ->
+        failure =
+          stop("migration", "database", Exception.message(error), "repair the row, then restart")
+
+        write_report!(report_path, report(%{plan | stops: [failure]}, revision, "stopped"))
+        raise error
+    end
+  end
+
+  @doc """
+  Load law for serving. While boot's deferral stands, law comes from the
+  in-memory conversion of the published revision (`law_view: :legacy_flat`);
+  otherwise from the stock route.
+  """
+  @spec with_served_law!(String.t(), DB.server(), (String.t(), String.t() | nil -> result)) ::
+          result
+        when result: term()
+  def with_served_law!(base_dir, db, load) do
+    if identity_deferred?(db) do
+      live = git_output!(Path.join(base_dir, "identity"), ["rev-parse", "tightbeam/live"])
+      {result, _legacy} = with_preview!(base_dir, load, live)
+      result
+    else
+      Identity.with_recovery_law!(base_dir, load)
+    end
+  end
+
+  @doc "Whether first boot deferred the identity conversion and nothing has completed it."
+  @spec identity_deferred?(DB.server()) :: boolean()
+  def identity_deferred?(db) do
+    case DB.query(
+           db,
+           "SELECT migrationId FROM rail_scope_migrations WHERE migrationId IN (?1,?2)",
+           [
+             @migration_id,
+             @deferral_id
+           ]
+         ) do
+      {:ok, rows} ->
+        rows == [[@deferral_id]]
+
+      {:error, error} ->
+        message = Exception.message(error)
+
+        # A database without the marker table has recorded no deferral.
+        if message =~ "no such table: rail_scope_migrations",
+          do: false,
+          else: raise(ArgumentError, "cannot read rail scoping migration marker: #{message}")
+    end
+  end
+
+  defp deferral_report_from_db!(db) do
+    case DB.query(db, "SELECT reportJson FROM rail_scope_migrations WHERE migrationId=?1", [
+           @deferral_id
+         ]) do
+      {:ok, []} ->
+        nil
+
+      {:ok, [[encoded]]} when is_binary(encoded) ->
+        JSON.decode!(encoded)
+
+      {:ok, rows} ->
+        raise ArgumentError, "invalid rail scoping deferral rows: #{inspect(rows)}"
+
+      {:error, error} ->
+        raise ArgumentError, "cannot read rail scoping deferral: #{Exception.message(error)}"
     end
   end
 
@@ -254,7 +418,7 @@ defmodule Tightbeam.Identity.RailScopeMigration do
   end
 
   @doc false
-  def plan!(base_dir, identity_dir \\ nil, revision \\ nil) do
+  def plan!(base_dir, identity_dir \\ nil, revision \\ nil, opts \\ []) do
     identity_dir = identity_dir || Path.join(base_dir, "identity")
     revision = revision || preflight_repository!(identity_dir)
     entries = tree_entries!(identity_dir, revision)
@@ -288,11 +452,12 @@ defmodule Tightbeam.Identity.RailScopeMigration do
     }
 
     upstream = plan_upstream(initial)
+    {initial, released_law} = release_flat_learned_law(initial, Keyword.get(opts, :law_view))
 
     initial
     |> plan_archetypes()
     |> plan_scoped_files()
-    |> plan_receipts(initial.removals)
+    |> plan_receipts(MapSet.union(initial.removals, released_law))
     |> plan_manifests()
     |> plan_seed_reactions(seed_reactions, reaction_scan)
     |> plan_seed_rails(seed_rails)
@@ -319,8 +484,8 @@ defmodule Tightbeam.Identity.RailScopeMigration do
   end
 
   @doc false
-  def with_preview!(base_dir, load) do
-    plan = plan!(base_dir)
+  def with_preview!(base_dir, load, revision \\ nil) do
+    plan = plan!(base_dir, nil, revision, law_view: :legacy_flat)
 
     if plan.stops != [] do
       raise ArgumentError, "rail scoping migration stopped: #{stop_summary(plan.stops)}"
@@ -376,6 +541,27 @@ defmodule Tightbeam.Identity.RailScopeMigration do
       Sqlite3.release(conn, statement)
     end
   end
+
+  # Sirius law continuity. 0.1.16 had no law scopes: a learned rule, policy or
+  # statute at a flat `rules/` or `rails/` path reached every archetype. The
+  # stock conversion confines it to the archetypes its receipt claims, which
+  # drops it for every unclaimed archetype and for `default`, which no receipt
+  # can claim. In the legacy-flat view such a file is released from its
+  # receipt and converted as organization law, so it keeps `["*"]` and its
+  # 0.1.16 name. Archetype ownership and naming are unchanged. This view is
+  # served from memory only and never written to identity.
+  defp release_flat_learned_law(plan, :legacy_flat) do
+    released =
+      for {path, {:kungfu, _}} <- plan.owner_by_path,
+          length(Path.split(path)) == 2,
+          scoped_rail_path?(path),
+          into: MapSet.new(),
+          do: path
+
+    {%{plan | owner_by_path: Map.drop(plan.owner_by_path, MapSet.to_list(released))}, released}
+  end
+
+  defp release_flat_learned_law(plan, _official), do: {plan, MapSet.new()}
 
   defp plan_upstream(main) do
     revision = git_output!(main.identity_dir, ["rev-parse", "tightbeam/upstream"])

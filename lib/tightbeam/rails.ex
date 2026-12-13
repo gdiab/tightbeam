@@ -237,6 +237,10 @@ defmodule Tightbeam.Rails do
     }
   end
 
+  @doc "The statutes stored by the most recent `load!/1`."
+  @spec statutes() :: [statute()]
+  def statutes, do: :persistent_term.get(@persist_key, [])
+
   @doc false
   def antigravity_gate_entries do
     @persist_key

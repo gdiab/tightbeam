@@ -2223,19 +2223,22 @@ defmodule Tightbeam.IdentityTest do
     dir = build_legacy_org!(ctx)
     enriched_default = File.read!(Path.join(dir, "archetypes/default.toml"))
 
+    refs = fn ->
+      Enum.map(~w(main tightbeam/live tightbeam/upstream), &git!(dir, ["rev-parse", &1]))
+    end
+
+    refs_before = refs.()
+
+    # Sirius law continuity: boot writes nothing to an existing identity
+    # repository, so the pending grandfather receipt is not minted.
     assert :noop = Identity.init!(ctx.base)
-    assert File.regular?(Path.join(dir, "kungfu/agentic-engineering/installed.toml"))
+    assert :noop = Identity.init!(ctx.base)
+    assert refs.() == refs_before
+    refute File.exists?(Path.join(dir, "kungfu/agentic-engineering/installed.toml"))
     assert File.read!(Path.join(dir, "archetypes/default.toml")) == enriched_default
     refute File.exists?(Path.join(dir, "archetypes/tour-guide.toml"))
-    assert git!(dir, ["log", "-1", "--format=%s"]) == "learn-receipt: agentic-engineering"
 
-    assert :noop = Identity.init!(ctx.base)
-
-    assert git!(dir, ["log", "--format=%s"])
-           |> String.split("\n", trim: true)
-           |> Enum.count(&(&1 == "learn-receipt: agentic-engineering")) == 1
-
-    live_before = Identity.live_revision!(ctx.base)
+    refute git!(dir, ["log", "--format=%s"]) =~ "learn-receipt: agentic-engineering"
 
     conflicts = [
       "archetypes/default.toml",
@@ -2249,7 +2252,17 @@ defmodule Tightbeam.IdentityTest do
     ]
 
     assert {:conflict, ^conflicts} = relearn!(ctx.base, "operator")
-    assert Identity.live_revision!(ctx.base) == live_before
+
+    # The operator's explicit relearn minted the receipt once and published it
+    # before its merge; the conflicted merge itself published nothing more.
+    assert git!(dir, ["log", "--format=%s"])
+           |> String.split("\n", trim: true)
+           |> Enum.count(&(&1 == "learn-receipt: agentic-engineering")) == 1
+
+    assert git!(dir, ["log", "-1", "--format=%s", "tightbeam/live"]) ==
+             "learn-receipt: agentic-engineering"
+
+    live_before = Identity.live_revision!(ctx.base)
 
     provenance_conflicts = Identity.status(ctx.base).provenance_conflicts
     assert Enum.sort(Enum.map(provenance_conflicts, & &1["path"])) == Enum.sort(conflicts)
@@ -2309,22 +2322,26 @@ defmodule Tightbeam.IdentityTest do
     assert unlearn!(ctx.base, "agentic-engineering", "operator")
   end
 
-  test "dirty legacy roots defer grandfather mint and refuse relearn until a clean boot", ctx do
+  test "boot never mints the grandfather receipt; a dirty tree refuses relearn first", ctx do
     dir = build_legacy_org!(ctx)
     dirty = Path.join(dir, "dirty.md")
     File.write!(dirty, "operator work")
+    main_before = git!(dir, ["rev-parse", "main"])
 
     log = capture_log(fn -> assert :noop = Identity.init!(ctx.base) end)
-    assert log =~ "grandfather receipt mint deferred"
+    refute log =~ "grandfather receipt mint"
     refute File.exists?(Path.join(dir, "kungfu/agentic-engineering/installed.toml"))
 
-    assert_raise ArgumentError, ~r/grandfather receipt mint is pending/, fn ->
+    assert_raise ArgumentError, ~r/working tree is dirty/, fn ->
       relearn!(ctx.base, "operator")
     end
 
+    assert git!(dir, ["rev-parse", "main"]) == main_before
+
     File.rm!(dirty)
     assert :noop = Identity.init!(ctx.base)
-    assert File.regular?(Path.join(dir, "kungfu/agentic-engineering/installed.toml"))
+    refute File.exists?(Path.join(dir, "kungfu/agentic-engineering/installed.toml"))
+    assert git!(dir, ["rev-parse", "main"]) == main_before
   end
 
   defp write_source!(source, role, skill) do
