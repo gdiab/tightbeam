@@ -275,6 +275,51 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     assert RailScopeMigration.identity_deferred?(ctx.db)
   end
 
+  # A database born with its identity takes `run!/2`, which plans in the
+  # official view; its preflight refuses what that boot would refuse.
+  test "a database born with its identity is preflighted in the official view", ctx do
+    {:ok, :ok} = DB.transaction(ctx.db, &Tightbeam.FirstRunTour.mark_fresh_in_txn/1)
+    sirius_shaped_identity!(ctx.base)
+    official_only_stop!(ctx.dir)
+
+    assert_raise ArgumentError, ~r/rail scoping migration stopped/, fn ->
+      RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    end
+
+    assert_raise ArgumentError, ~r/rail scoping migration stopped/, fn ->
+      RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    end
+  end
+
+  # With a merge open, main may differ from the published revision. Preflight
+  # plans the published revision, which is what deferred boot serves.
+  test "an open merge on a deferred base plans the published revision, not main", ctx do
+    sirius_shaped_identity!(ctx.base)
+    _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    clean = git!(ctx.dir, ["rev-parse", "main"])
+
+    for owner <- ["dup-a", "dup-b"] do
+      File.mkdir_p!(Path.join(ctx.dir, "kungfu/#{owner}"))
+
+      File.write!(
+        Path.join(ctx.dir, "kungfu/#{owner}/installed.toml"),
+        ~s(name = "#{owner}"\npaths = ["rules/delivery.toml"]\n)
+      )
+    end
+
+    commit!(ctx.dir)
+    git!(ctx.dir, ["reset", "--hard", clean])
+    File.write!(Path.join(ctx.dir, ".git/MERGE_HEAD"), clean <> "\n")
+
+    assert_raise ArgumentError, ~r/dup-a and dup-b/, fn ->
+      RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    end
+
+    assert_raise ArgumentError, ~r/dup-a and dup-b/, fn ->
+      Gateway.load_law!(%{base_dir: ctx.base, db: ctx.db})
+    end
+  end
+
   # Sirius already holds the deferral row, so every later boot re-plans.
   test "a base that already deferred still refuses a dirty identity in preflight", ctx do
     sirius_shaped_identity!(ctx.base)
@@ -519,6 +564,11 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
     assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
     assert RailScopeMigration.first_boot!(ctx.base, ctx.db) == report
+
+    # Nor does it re-check the identity: a completed base boots as stock does.
+    File.write!(Path.join(ctx.dir, "dirty.md"), "operator work")
+    assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    assert RailScopeMigration.first_boot!(ctx.base, ctx.db) == report
   end
 
   # Provisioning reads identity status on every boot. A stale cached stat must
@@ -604,27 +654,7 @@ defmodule Tightbeam.SiriusLawContinuityTest do
   # that view too, with and without an open merge.
   test "preflight plans in the view that first boot uses", ctx do
     sirius_shaped_identity!(ctx.base)
-
-    File.write!(Path.join(ctx.dir, "rules/foreign.toml"), """
-    [[rule]]
-    name = "no-reviewer-spawn"
-    verb = "spawn"
-    text = "Fixture foreign comparison."
-    deny_when = [{ fact = "spawn.archetype", op = "eq", value = "reviewer-code" }]
-    """)
-
-    receipt = Path.join(ctx.dir, "kungfu/#{@bundle}/installed.toml")
-
-    File.write!(
-      receipt,
-      String.replace(
-        File.read!(receipt),
-        ~s("rules/delivery.toml"),
-        ~s("rules/delivery.toml", "rules/foreign.toml")
-      )
-    )
-
-    commit!(ctx.dir)
+    official_only_stop!(ctx.dir)
     assert RailScopeMigration.plan!(ctx.base).stops != []
 
     assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
@@ -752,6 +782,31 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
   # The law the gateway serves now, per archetype: every loaded statute, rule,
   # policy and reaction whose scope covers that archetype.
+  # A flat rule learned by the bundle that compares a foreign archetype: the
+  # official view stops on it, the legacy-flat view serves it to everyone.
+  defp official_only_stop!(dir) do
+    File.write!(Path.join(dir, "rules/foreign.toml"), """
+    [[rule]]
+    name = "no-reviewer-spawn"
+    verb = "spawn"
+    text = "Fixture foreign comparison."
+    deny_when = [{ fact = "spawn.archetype", op = "eq", value = "reviewer-code" }]
+    """)
+
+    receipt = Path.join(dir, "kungfu/#{@bundle}/installed.toml")
+
+    File.write!(
+      receipt,
+      String.replace(
+        File.read!(receipt),
+        ~s("rules/delivery.toml"),
+        ~s("rules/delivery.toml", "rules/foreign.toml")
+      )
+    )
+
+    commit!(dir)
+  end
+
   defp assert_served_as_written!(written) do
     statute = Enum.find(Rails.statutes(), &(&1.name == written["name"]))
     assert %{archetypes: ["*"]} = statute
