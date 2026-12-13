@@ -130,6 +130,87 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     assert served_law(@roles) == served
   end
 
+  # Schema work publishes the new build-owner marker, after which the previous
+  # build refuses the base. An identity refusal must come before it.
+  test "an identity refusal stops gateway boot before schema work and the build-owner marker",
+       ctx do
+    {base, db} = admitted_base!(ctx.base, ensure_schema: false)
+    sirius_shaped_identity!(base)
+    dir = Path.join(base, "identity")
+    marker = Path.join(base, "build-owner.json")
+    tables = fn -> DB.query(db, "SELECT name FROM sqlite_schema ORDER BY name") end
+    tables_before = tables.()
+
+    refusals = [
+      {fn -> File.write!(Path.join(dir, "dirty.md"), "operator work") end,
+       fn -> File.rm!(Path.join(dir, "dirty.md")) end, ~r/clean identity worktree/},
+      {fn ->
+         File.mkdir_p!(Path.join(dir, "kungfu/other"))
+
+         File.write!(
+           Path.join(dir, "kungfu/other/installed.toml"),
+           ~s(name = "other"\npaths = ["rails/engineering.toml"]\n)
+         )
+
+         commit!(dir)
+       end,
+       fn ->
+         File.rm_rf!(Path.join(dir, "kungfu/other"))
+         commit!(dir)
+       end, ~r/rail scoping migration stopped/}
+    ]
+
+    for {break, repair, refusal} <- refusals do
+      break.()
+      before = snapshot(dir)
+
+      assert_raise ArgumentError, refusal, fn ->
+        Gateway.prepare_store_and_law!(%{base_dir: base, db: db})
+      end
+
+      refute File.exists?(marker)
+      assert tables.() == tables_before
+      assert snapshot(dir) == before
+      repair.()
+    end
+
+    # The same base boots once the identity is repaired, and only then gains
+    # its schema and marker.
+    assert :ok = Gateway.prepare_store_and_law!(%{base_dir: base, db: db})
+    assert File.regular?(marker)
+    refute tables.() == tables_before
+    assert RailScopeMigration.identity_deferred?(db)
+  end
+
+  # Main seeds a new installation with the Tour Guide archetype, which the plan
+  # moves out of the upstream baseline. Such a database has no earlier law to
+  # keep; an existing database holding the same identity still defers.
+  test "a database born with its identity takes the stock first boot; an existing one defers",
+       ctx do
+    {base, db} = admitted_base!(ctx.base, ensure_schema: false)
+    Tightbeam.FirstRunTour.init_identity!(base, db)
+    dir = Path.join(base, "identity")
+    assert File.regular?(Path.join(dir, "archetypes/tour-guide.toml"))
+
+    existing = Path.join(ctx.base, "existing")
+    File.mkdir_p!(existing)
+    File.cp_r!(dir, Path.join(existing, "identity"))
+    before = snapshot(Path.join(existing, "identity"))
+
+    assert :ok = Gateway.prepare_store_and_law!(%{base_dir: base, db: db})
+
+    assert {:ok, [["rail-scope-v1"]]} =
+             DB.query(db, "SELECT migrationId FROM rail_scope_migrations")
+
+    refute RailScopeMigration.identity_deferred?(db)
+
+    assert %{"status" => "identity-deferred"} =
+             RailScopeMigration.first_boot!(existing, ctx.db)
+
+    assert snapshot(Path.join(existing, "identity")) == before
+    assert RailScopeMigration.identity_deferred?(ctx.db)
+  end
+
   test "law published after first boot is still served in the legacy-flat view", ctx do
     sirius_shaped_identity!(ctx.base)
     _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
@@ -302,7 +383,7 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
   # A base directory with a persistent database admitted for a fixture payload,
   # as the gateway's startup requires.
-  defp admitted_base!(root) do
+  defp admitted_base!(root, opts \\ []) do
     base = Path.join(root, "install")
     package = Path.join(root, "fixture")
     payload = Path.join(package, "release/lib/tightbeam-0.1.17")
@@ -327,7 +408,7 @@ defmodule Tightbeam.SiriusLawContinuityTest do
         id: :admitted_db
       )
 
-    :ok = Schema.ensure_all(db)
+    if Keyword.get(opts, :ensure_schema, true), do: :ok = Schema.ensure_all(db)
     {base, db}
   end
 

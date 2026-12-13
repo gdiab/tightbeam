@@ -83,9 +83,23 @@ defmodule Tightbeam.Identity.RailScopeMigration do
   qualification and records a deferral; `with_served_law!/3` then serves the
   conversion from a scratch export. A plan with stops refuses boot before any
   write, as `run!/2` does.
+
+  A database born together with a new identity under this build has no earlier
+  law to keep, so it takes the stock first boot (`run!/2`).
   """
   @spec first_boot!(String.t(), DB.server()) :: map()
   def first_boot!(base_dir, db \\ DB) when is_binary(base_dir) do
+    if born_with_identity?(db),
+      do: run!(base_dir, db),
+      else: deferred_first_boot!(base_dir, db)
+  end
+
+  # Only a fresh database's birth transaction records the first-run tour, and
+  # only when that boot seeds the identity (`FirstRunTour.mark_fresh_in_txn/1`).
+  # An installation that predates this build never has it.
+  defp born_with_identity?(db), do: Tightbeam.FirstRunTour.eligible?(db)
+
+  defp deferred_first_boot!(base_dir, db) do
     dir = Path.join(base_dir, "identity")
     report_path = Path.join(base_dir, @report_name)
 
@@ -109,7 +123,55 @@ defmodule Tightbeam.Identity.RailScopeMigration do
     end
   end
 
-  defp first_boot_plan!(base_dir, db, dir, report_path) do
+  @doc """
+  The identity half of `first_boot!/2`, run before any schema work. Schema work
+  publishes the new build-owner marker, after which the previous build refuses
+  this base; an identity refusal found only then would leave a half-upgraded
+  base. This reads the migration markers, the repository and the legacy-flat
+  plan, writes no row, ref or marker, and raises the refusal `first_boot!/2`
+  would raise for the same identity.
+  """
+  @spec first_boot_preflight!(String.t(), DB.server()) :: :ok
+  def first_boot_preflight!(base_dir, db \\ DB) when is_binary(base_dir) do
+    dir = Path.join(base_dir, "identity")
+    report_path = Path.join(base_dir, @report_name)
+
+    ids = marker_ids_before_schema!(db)
+
+    cond do
+      born_with_identity?(db) or @migration_id in ids ->
+        :ok
+
+      File.regular?(Path.join([dir, ".git", "MERGE_HEAD"])) ->
+        if @deferral_id in ids, do: :ok, else: stop_pending_merge!(report_path)
+
+      true ->
+        _ = preflight_plan!(base_dir, dir, report_path)
+        :ok
+    end
+  end
+
+  # Before schema work the marker table can be absent (a new or older
+  # database); that database has recorded neither marker.
+  defp marker_ids_before_schema!(db) do
+    case DB.query(
+           db,
+           "SELECT migrationId FROM rail_scope_migrations WHERE migrationId IN (?1,?2)",
+           [@migration_id, @deferral_id]
+         ) do
+      {:ok, rows} ->
+        List.flatten(rows)
+
+      {:error, error} ->
+        message = Exception.message(error)
+
+        if message =~ "no such table: rail_scope_migrations",
+          do: [],
+          else: raise(ArgumentError, "cannot read rail scoping migration marker: #{message}")
+    end
+  end
+
+  defp preflight_plan!(base_dir, dir, report_path) do
     {revision, plan} =
       try do
         revision = preflight_repository!(dir)
@@ -126,6 +188,12 @@ defmodule Tightbeam.Identity.RailScopeMigration do
       raise ArgumentError,
             "rail scoping migration stopped; see #{report_path}: #{stop_summary(plan.stops)}"
     end
+
+    {revision, plan}
+  end
+
+  defp first_boot_plan!(base_dir, db, dir, report_path) do
+    {revision, plan} = preflight_plan!(base_dir, dir, report_path)
 
     {status, result_revision} =
       if plan.identity_changed?, do: {"identity-deferred", nil}, else: {"complete", revision}

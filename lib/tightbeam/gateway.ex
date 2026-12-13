@@ -142,6 +142,8 @@ defmodule Tightbeam.Gateway do
       Tightbeam.FirstRunTour.init_identity!(config.base_dir, db)
       before_schema.()
       schema_opts = Map.take(config, [:provider_accounts_enabled]) |> Map.to_list()
+      # Schema work publishes the new build-owner marker; refuse for identity first.
+      :ok = Tightbeam.Identity.RailScopeMigration.first_boot_preflight!(config.base_dir, db)
       :ok = Schema.ensure_all(db, schema_opts)
       # Sirius law continuity: boot writes nothing to identity. The rail-scope
       # identity conversion and the briefing-placeholder cleanup wait for an
