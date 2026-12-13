@@ -57,6 +57,27 @@ defmodule Tightbeam.SiriusLawContinuityRealIdentityTest do
           "INSERT INTO rail_remedy_episodes(statute,subject,status,occurrence,rewakeCount,claimToken,openedAt) VALUES(?1,?2,'live',1,0,?2,1)",
           [name, "subject-#{index}"]
         )
+
+      {:ok, _} =
+        DB.query(
+          db,
+          "INSERT INTO recurrence_suppression_episodes(statute,targetSession,subject,fingerprintDigest,generation,openedEvidenceSequence,openedOccurrenceSequence) VALUES(?1,'s1',?2,'fp',1,1,1)",
+          [name, "subject-#{index}"]
+        )
+
+      {:ok, _} =
+        DB.query(
+          db,
+          "INSERT INTO wakes(wakeId,sessionKey,origin,prompt,dueAt,createdAt,state,deliveryRule,selectedPolicyName) VALUES(?2,'s1','remedy:'||?1,'p',1,1,'pending',?1,?1)",
+          [name, "wake-#{index}"]
+        )
+
+      {:ok, _} =
+        DB.query(
+          db,
+          "INSERT INTO decision_requests(id,kind,raiserId,ownerUserId,raisedAt,deadlineAt,statuteName,actionKey,question,context,status) VALUES(?2,'statute','session:s1','user:george',1,2,?1,'action','q','c','open')",
+          [name, "dr-#{index}"]
+        )
     end
 
     rows = rows(db)
@@ -76,12 +97,16 @@ defmodule Tightbeam.SiriusLawContinuityRealIdentityTest do
   end
 
   defp rows(db) do
-    {:ok, waivers} = DB.query(db, "SELECT id,statuteName FROM escalation_waivers ORDER BY id")
-
-    {:ok, episodes} =
-      DB.query(db, "SELECT subject,statute FROM rail_remedy_episodes ORDER BY subject")
-
-    {waivers, episodes}
+    for sql <- [
+          "SELECT id,statuteName FROM escalation_waivers ORDER BY id",
+          "SELECT subject,statute FROM rail_remedy_episodes ORDER BY subject",
+          "SELECT subject,statute FROM recurrence_suppression_episodes ORDER BY subject",
+          "SELECT wakeId,deliveryRule,selectedPolicyName,origin FROM wakes ORDER BY wakeId",
+          "SELECT id,statuteName FROM decision_requests ORDER BY id"
+        ] do
+      {:ok, rows} = DB.query(db, sql)
+      rows
+    end
   end
 
   defp snapshot(dir) do

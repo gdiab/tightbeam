@@ -1,35 +1,42 @@
 #!/bin/sh
-# Sirius law continuity install preflight: rows that would make the candidate's
-# deferred first boot refuse after schema work has published build-owner.json
-# (RailScopeMigration's row pass), plus the markers the deferral needs.
+# Sirius law continuity install preflight: a SQL screen for rows that would
+# make the candidate's deferred first boot refuse after schema work has
+# published build-owner.json (RailScopeMigration's row pass), plus the markers
+# the deferral needs. The exact check is served_law_preflight.sh's row replay,
+# which runs the candidate's own row pass on these rows; this screen does not
+# detect a rename that collides with an existing row's primary key.
 #
 # usage: cutover_row_check.sh --state-db FILE --ambiguous-rails FILE \
-#          --ambiguous-archetypes FILE
+#          --ambiguous-archetypes FILE --reaction-names FILE
 #
 #   --state-db              a stopped or frozen copy of the installed state.db;
-#                           read only (opened with immutable=1)
+#                           read only (opened with mode=ro&immutable=1)
 #   --ambiguous-rails       names the candidate's legacy-flat plan leaves
 #                           ambiguous, one per line (served_law_preflight.sh
 #                           writes OUT/ambiguous-rails.txt; it may be empty)
 #   --ambiguous-archetypes  the same for archetype names
 #                           (OUT/ambiguous-archetypes.txt)
+#   --reaction-names        the candidate's reaction names, which pending wakes
+#                           may name freely (OUT/reaction-names.txt)
 #
-# Prints one "<check>\t<count>" line per check. Needs sqlite3 on PATH.
+# Prints one "<check>\t<count>" line per check. Needs sqlite3 and GNU realpath.
 # Exit status: 0 every count is 0; 1 some count is not 0; 2 bad input.
 set -eu
 
-state_db= rails= archetypes=
-usage() { sed -n '2,18p' "$0" >&2; exit 2; }
+state_db= rails= archetypes= reactions=
+usage() { sed -n '2,23p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --state-db) state_db=$2; shift 2 ;;
     --ambiguous-rails) rails=$2; shift 2 ;;
     --ambiguous-archetypes) archetypes=$2; shift 2 ;;
+    --reaction-names) reactions=$2; shift 2 ;;
     *) usage ;;
   esac
 done
-[ -n "$state_db" ] && [ -n "$rails" ] && [ -n "$archetypes" ] || usage
-[ -r "$state_db" ] || { echo "cannot read $state_db" >&2; exit 2; }
+[ -n "$state_db" ] && [ -n "$rails" ] && [ -n "$archetypes" ] && [ -n "$reactions" ] || usage
+state_db=$(realpath -e "$state_db") || { echo "cannot resolve $state_db" >&2; exit 2; }
+[ -f "$state_db" ] && [ -r "$state_db" ] || { echo "cannot read $state_db" >&2; exit 2; }
 
 # A SQL row source of the names in a file; names are checked, never quoted in.
 names_cte() { # file
@@ -45,10 +52,14 @@ names_cte() { # file
 }
 amb=$(names_cte "$rails")
 arch=$(names_cte "$archetypes")
-db_uri="file:$(cd "$(dirname "$state_db")" && pwd)/$(basename "$state_db")?mode=ro&immutable=1"
+react=$(names_cte "$reactions")
+# SQLite URI of an absolute path: %, ? and # are escaped so the path is literal.
+db_uri="file:$(printf '%s' "$state_db" | sed -e 's/%/%25/g' -e 's/?/%3F/g' -e 's/#/%23/g')?mode=ro&immutable=1"
 
 result=$(sqlite3 -readonly -separator '	' "$db_uri" <<SQL
-WITH amb(name) AS ($amb), arch(name) AS ($arch)
+WITH amb(name) AS ($amb), arch(name) AS ($arch), react(name) AS ($react),
+-- A pending wake refuses only on an undotted name that is not a reaction.
+wake_amb(name) AS (SELECT name FROM amb WHERE instr(name, '.') = 0 AND name NOT IN (SELECT name FROM react))
 SELECT 'deferral row missing', CASE WHEN COUNT(*) = 1 THEN 0 ELSE 1 END
   FROM rail_scope_migrations WHERE migrationId = 'rail-scope-v1-identity-deferred'
 UNION ALL SELECT 'rail-scope-v1 row', COUNT(*) FROM rail_scope_migrations WHERE migrationId = 'rail-scope-v1'
@@ -66,9 +77,9 @@ UNION ALL SELECT 'recurrence rows naming an ambiguous rail',
   + (SELECT COUNT(*) FROM recurrence_suppression_receipts WHERE statute IN (SELECT name FROM amb))
   + (SELECT COUNT(*) FROM recurrence_suppression_events WHERE statute IN (SELECT name FROM amb))
 UNION ALL SELECT 'pending wakes naming an ambiguous rail', COUNT(*) FROM wakes
-  WHERE state = 'pending' AND (deliveryRule IN (SELECT name FROM amb)
-    OR selectedPolicyName IN (SELECT name FROM amb)
-    OR origin IN (SELECT 'remedy:' || name FROM amb))
+  WHERE state = 'pending' AND (deliveryRule IN (SELECT name FROM wake_amb)
+    OR selectedPolicyName IN (SELECT name FROM wake_amb)
+    OR origin IN (SELECT 'remedy:' || name FROM wake_amb))
 UNION ALL SELECT 'subtree guidance scopes not a JSON string list', COUNT(*) FROM subtree_guidance_entries
   WHERE archetypes IS NOT NULL AND (json_valid(archetypes) = 0 OR json_type(archetypes) <> 'array'
     OR EXISTS (SELECT 1 FROM json_each(archetypes) WHERE json_each.type <> 'text'))

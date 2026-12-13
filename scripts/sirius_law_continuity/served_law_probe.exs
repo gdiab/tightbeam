@@ -2,14 +2,18 @@
 # identity, and the law it then serves. served_law_preflight.sh runs this in
 # each build tree with `MIX_ENV=test mix run --no-start <this file>`.
 #
-# Environment (all required):
-#   BASE      scratch base directory; BASE/identity is a private copy that this
-#             probe may write (it records whether boot did)
-#   DEFERRAL  file holding the installed rail-scope-v1-identity-deferred reportJson
-#   ROLES     file listing archetypes to report, one per line
-#   OUT       path of the JSON this probe writes
+# Environment:
+#   BASE          scratch base directory; BASE/identity is a private copy that
+#                 this probe may write (it records whether boot did)
+#   DEFERRAL      file holding the installed rail-scope-v1-identity-deferred reportJson
+#   ROLES         file listing archetypes to report, one per line
+#   OUT           path of the JSON this probe writes
+#   ROWS_DB_URI   optional SQLite URI of the installed state.db, opened read only.
+#                 When set, the rows the first-boot row pass reads are copied
+#                 into a second in-memory database and that pass runs again on
+#                 them (the "row replay").
 #
-# It uses an in-memory database and opens no port. The steps are the gateway's
+# It uses in-memory databases and opens no port. The steps are the gateway's
 # own: the identity preflight (when the build has one), first boot, law load,
 # then the provisioning read of identity status.
 
@@ -26,11 +30,13 @@ alias Tightbeam.{
 }
 
 alias Tightbeam.Identity.RailScopeMigration
+alias Exqlite.Sqlite3
 
 base = System.fetch_env!("BASE")
 deferral = System.fetch_env!("DEFERRAL")
 roles_file = System.fetch_env!("ROLES")
 out = System.fetch_env!("OUT")
+rows_db_uri = with "" <- System.get_env("ROWS_DB_URI", ""), do: nil
 dir = Path.join(base, "identity")
 
 git = fn args ->
@@ -40,20 +46,29 @@ end
 
 sha = fn bytes -> :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower) end
 
+# Every entry under identity/, .git included, without following links:
+# content and mode for files, target for links, presence for directories.
 identity_snapshot = fn ->
-  files =
-    for path <- Path.wildcard(Path.join(dir, "**/*"), match_dot: true),
-        not String.contains?(path, "/.git/"),
-        File.regular?(path),
-        into: %{},
-        do: {Path.relative_to(path, dir), sha.(File.read!(path))}
+  entries =
+    for path <- Path.wildcard(Path.join(dir, "**/*"), match_dot: true), into: %{} do
+      {:ok, stat} = File.lstat(path)
+
+      value =
+        case stat.type do
+          :regular -> "file #{Integer.to_string(stat.mode, 8)} " <> sha.(File.read!(path))
+          :directory -> "dir #{Integer.to_string(stat.mode, 8)}"
+          :symlink -> "link " <> to_string(elem(:file.read_link_all(String.to_charlist(path)), 1))
+          other -> "other #{other}"
+        end
+
+      {Path.relative_to(path, dir), value}
+    end
 
   %{
     "refs" => git.(["for-each-ref", "--format=%(refname) %(objectname)"]),
     "status" => git.(["status", "--porcelain"]),
-    "index_sha256" => sha.(File.read!(Path.join(dir, ".git/index"))),
-    "worktree_sha256" => sha.(:erlang.term_to_binary(Enum.sort(files))),
-    "file_count" => map_size(files)
+    "tree_sha256" => sha.(:erlang.term_to_binary(Enum.sort(entries))),
+    "entry_count" => map_size(entries)
   }
 end
 
@@ -107,11 +122,14 @@ end
 
 snapshot = Rules.effective_snapshot()
 
-entries =
-  Enum.map(Rails.statutes(), &{"statute", &1}) ++
-    Enum.map(snapshot.rules, &{"rule", &1}) ++
-    Enum.map(snapshot.policies, &{"policy", &1}) ++
-    Enum.map(Map.get(snapshot, :reactions, []), &{"reaction", &1})
+served = [
+  {"statute", Rails.statutes()},
+  {"rule", snapshot.rules},
+  {"policy", snapshot.policies},
+  {"reaction", Map.get(snapshot, :reactions, [])}
+]
+
+entries = for {kind, laws} <- served, law <- laws, do: {kind, law}
 
 roles =
   ((File.read!(roles_file) |> String.split("\n", trim: true)) ++ Archetypes.names())
@@ -129,18 +147,112 @@ per_role =
 
 hooks =
   Map.new([:claude, :codex, :pi, :antigravity, :fixture], fn harness ->
-    {to_string(harness),
-     try do
-       norm.(Rails.hook_settings(harness))
-     rescue
-       error -> "error: " <> Exception.message(error)
-     end}
+    {to_string(harness), norm.(Rails.hook_settings(harness))}
   end)
 
 plan = RailScopeMigration.plan!(base, nil, live_revision, law_view: :legacy_flat)
 ambiguous = fn map -> for {name, :ambiguous} <- map, do: name end
-status = Rules.status()
 {:ok, markers} = DB.query(db, "SELECT migrationId FROM rail_scope_migrations ORDER BY 1")
+
+# The row replay: the installed rows the row pass reads, on a fresh database,
+# with every column the two schemas share except session CLI tokens.
+row_replay =
+  if rows_db_uri do
+    {:ok, src} = Sqlite3.open(rows_db_uri, mode: :readonly)
+
+    query = fn conn, sql ->
+      {:ok, statement} = Sqlite3.prepare(conn, sql)
+      {:ok, rows} = Sqlite3.fetch_all(conn, statement)
+      :ok = Sqlite3.release(conn, statement)
+      rows
+    end
+
+    {:ok, replay_db} = DB.start_link(path: ":memory:", name: nil)
+    :ok = Schema.ensure_all(replay_db)
+    excluded = %{"sessions" => ["cliToken"]}
+
+    tables = [
+      {"rail_scope_migrations", "1=1"},
+      {"org_settings", "key IN ('default-archetype','first-run-tour')"},
+      {"sessions", "1=1"},
+      {"subtree_guidance_entries", "1=1"},
+      {"rail_remedy_episodes", "1=1"},
+      {"escalation_waivers", "1=1"},
+      {"recurrence_suppression_episodes", "1=1"},
+      {"recurrence_suppression_deliveries", "1=1"},
+      {"recurrence_suppression_fact_observations", "1=1"},
+      {"recurrence_suppression_receipts", "1=1"},
+      {"recurrence_suppression_events", "1=1"},
+      {"wakes", "state='pending'"},
+      {"decision_requests", "kind='statute' AND status='open' AND statuteName IS NOT NULL"}
+    ]
+
+    {:ok, _} = DB.query(replay_db, "DELETE FROM rail_scope_migrations")
+    {:ok, _} = DB.query(replay_db, "PRAGMA foreign_keys=OFF")
+    {:ok, _} = DB.query(replay_db, "PRAGMA ignore_check_constraints=ON")
+
+    imported =
+      for {table, where} <- tables, into: %{} do
+        {:ok, info} =
+          DB.query(
+            replay_db,
+            "SELECT name,\"notnull\",dflt_value,pk FROM pragma_table_info(?1)",
+            [table]
+          )
+
+        installed =
+          query.(src, "SELECT name FROM pragma_table_info('#{table}')") |> List.flatten()
+
+        skip = Map.get(excluded, table, [])
+        columns = for [name | _] <- info, name in installed, name not in skip, do: name
+
+        missing =
+          for [name, notnull, default, pk] <- info,
+              notnull == 1 or pk > 0,
+              is_nil(default),
+              name not in columns,
+              do: name
+
+        if missing != [],
+          do: raise("cannot replay #{table}: missing #{Enum.join(missing, ", ")}")
+
+        rows = query.(src, "SELECT #{Enum.join(columns, ",")} FROM #{table} WHERE #{where}")
+        placeholders = Enum.map_join(1..length(columns), ",", &"?#{&1}")
+
+        {:ok, _} =
+          DB.transaction(replay_db, fn txn ->
+            for row <- rows,
+                do:
+                  Tightbeam.DB.Txn.q(
+                    txn,
+                    "INSERT OR REPLACE INTO #{table}(#{Enum.join(columns, ",")}) VALUES(#{placeholders})",
+                    row
+                  )
+          end)
+
+        {table, length(rows)}
+      end
+
+    {:ok, _} = DB.query(replay_db, "PRAGMA ignore_check_constraints=OFF")
+    :ok = Sqlite3.close(src)
+
+    result =
+      try do
+        :ok = RailScopeMigration.first_boot_preflight!(base, replay_db)
+        report = RailScopeMigration.first_boot!(base, replay_db)
+
+        %{
+          "status" => report["status"],
+          "deferred" => RailScopeMigration.identity_deferred?(replay_db)
+        }
+      rescue
+        error -> %{"status" => "refused", "error" => Exception.message(error)}
+      end
+
+    Map.merge(result, %{"imported" => imported, "identity_after" => identity_snapshot.()})
+  end
+
+status = Rules.status()
 
 result = %{
   "preflight" => preflight,
@@ -152,18 +264,18 @@ result = %{
   "identity_after_boot" => after_boot,
   "identity_after_provisioning" => after_provisioning,
   "entries" => Map.new(entries, fn {kind, law} -> {"#{kind}:#{law.name}", fields.(law)} end),
+  "order" => Map.new(served, fn {kind, laws} -> {kind, Enum.map(laws, & &1.name)} end),
   "per_role" => per_role,
   "scope_sidecar" => Map.new(roles, &{&1, Rails.session_scope_content(&1)}),
   "hooks" => hooks,
   "archetypes" =>
     Map.new(Archetypes.all(), fn {name, archetype} -> {name, fields.(archetype)} end),
-  "unavailable_verbs" =>
-    status.unavailable_verbs
-    |> Enum.map(&norm.(Map.take(&1, [:name, :verb, :reason])))
-    |> Enum.sort(),
-  "skipped_policies" => length(status.skipped_policies),
+  "rule_diagnostics" => norm.(status),
+  "unavailable_scopes" => norm.(:persistent_term.get({Rules, :unavailable_verbs}, %{})),
   "ambiguous_rails" => plan.rail_map |> ambiguous.() |> Enum.sort(),
-  "ambiguous_archetypes" => plan.name_map |> ambiguous.() |> Enum.sort()
+  "ambiguous_archetypes" => plan.name_map |> ambiguous.() |> Enum.sort(),
+  "reaction_names" => Enum.sort(plan.reaction_names),
+  "row_replay" => row_replay
 }
 
 File.write!(out, JSON.encode!(result))

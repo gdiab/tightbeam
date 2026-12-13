@@ -1453,40 +1453,43 @@ defmodule Tightbeam.Identity.RailScopeMigration do
               data
               |> Map.get(kind, [])
               |> List.wrap()
-              |> Enum.map(fn rail -> {Map.get(rail, "name"), owner} end)
+              |> Enum.map(fn rail -> {Map.get(rail, "name"), owner, kind} end)
             end)
 
           _ ->
             []
         end
       end)
-      |> Enum.reject(fn {name, _} -> not is_binary(name) end)
+      |> Enum.reject(fn {name, _, _} -> not is_binary(name) end)
 
     map =
       names
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-      |> Map.new(fn {short, owners} ->
-        owners = Enum.uniq(owners)
+      |> Enum.group_by(&elem(&1, 0))
+      |> Map.new(fn {short, declarations} ->
+        owners = declarations |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+        kinds = declarations |> Enum.map(&elem(&1, 2)) |> Enum.uniq()
 
-        {short, rail_target(owners, short, plan.law_view)}
+        {short, rail_target(owners, kinds, short, plan.law_view)}
       end)
 
     # Short rail names may legitimately coexist across sources. Keep them
     # ambiguous in the lookup so only an active legacy bare reference stops;
     # duplicate declarations alone are valid under the qualified namespace.
+    # The legacy-flat view resolves one case (`rail_target/4`).
     %{plan | rail_map: map}
   end
 
-  defp rail_target([owner], short, _law_view), do: Provenance.qualify(owner, short)
+  defp rail_target([owner], _kinds, short, _law_view), do: Provenance.qualify(owner, short)
 
   # The legacy-flat view serves a flat (substrate) rail under its bare name,
-  # beside the qualified names of kungfu rails sharing its short name, so a
-  # bare reference names the flat rail.
-  defp rail_target(owners, short, :legacy_flat) do
+  # beside the qualified names of kungfu rails of the same kind sharing its
+  # short name, so a bare reference names the flat rail. Mixed kinds stay
+  # ambiguous: a row naming a statute must not resolve to a flat rule.
+  defp rail_target(owners, [_kind], short, :legacy_flat) do
     if :substrate in owners, do: short, else: :ambiguous
   end
 
-  defp rail_target(_owners, _short, _law_view), do: :ambiguous
+  defp rail_target(_owners, _kinds, _short, _law_view), do: :ambiguous
 
   defp finalize_plan(plan) do
     writes =

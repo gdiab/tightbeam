@@ -1,6 +1,7 @@
 #!/bin/sh
 # Sirius law continuity install preflight: does the candidate build keep the
-# installed identity unchanged and serve exactly the running build's law?
+# installed identity unchanged, replay the installed rows without a refusal,
+# and serve exactly the running build's law?
 #
 # usage: served_law_preflight.sh --live-tree DIR --candidate-tree DIR \
 #          --identity DIR --state-db FILE --out DIR
@@ -8,25 +9,28 @@
 #   --live-tree       source tree of the running build (e.g. 3f36485d), deps
 #                     fetched; `MIX_ENV=test mix run` compiles it if needed
 #   --candidate-tree  source tree of the build to install, same requirement
-#   --identity        installed identity git repository; read only (copied)
+#   --identity        installed identity git repository; read only (copied);
+#                     refused if it contains a symbolic link
 #   --state-db        a stopped or frozen copy of the installed state.db; read
-#                     only (opened with immutable=1)
-#   --out             new or empty directory for every output and scratch copy
+#                     only (opened with mode=ro&immutable=1)
+#   --out             new or empty directory outside --identity, for every
+#                     output and scratch copy
 #
 # Reads the installed rail-scope-v1-identity-deferred report and the active
-# sessions' archetypes from --state-db, boots each build's identity and law
-# steps on its own copy of --identity with an in-memory database, and compares
-# them with served_law_diff.py. Writes OUT/running.json, OUT/candidate.json,
-# OUT/ambiguous-rails.txt and OUT/ambiguous-archetypes.txt (inputs for
-# cutover_row_check.sh). Needs mix, git, sqlite3 and python3 on PATH.
+# sessions' archetypes from --state-db. Boots each build's identity and law
+# steps on its own copy of --identity with an in-memory database; the candidate
+# also replays its first-boot row pass on the installed rows. Compares the two
+# with served_law_diff.py. Writes OUT/running.json, OUT/candidate.json and, for
+# cutover_row_check.sh, OUT/ambiguous-rails.txt, OUT/ambiguous-archetypes.txt
+# and OUT/reaction-names.txt. Needs mix, git, sqlite3, python3 and GNU realpath.
 #
-# Exit status: 0 the candidate passes; 1 a difference or an identity write;
-# 2 bad input or a failed run.
+# Exit status: 0 the candidate passes; 1 a difference, an identity write or a
+# row-replay refusal; 2 bad input or a failed run.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 live_tree= candidate_tree= identity= state_db= out=
-usage() { sed -n '2,24p' "$0" >&2; exit 2; }
+usage() { sed -n '2,28p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --live-tree) live_tree=$2; shift 2 ;;
@@ -41,14 +45,18 @@ done
 for tree in "$live_tree" "$candidate_tree"; do
   [ -f "$tree/mix.exs" ] || { echo "not a build tree: $tree" >&2; exit 2; }
 done
+identity=$(realpath -e "$identity") && state_db=$(realpath -e "$state_db") && out=$(realpath -m "$out") ||
+  { echo "cannot resolve the input paths" >&2; exit 2; }
 [ -d "$identity/.git" ] || { echo "not an identity git repository: $identity" >&2; exit 2; }
-[ -r "$state_db" ] || { echo "cannot read $state_db" >&2; exit 2; }
+[ -z "$(find "$identity" -mindepth 1 -type l -print -quit)" ] ||
+  { echo "refusing an identity that contains a symbolic link: $identity" >&2; exit 2; }
+[ -f "$state_db" ] && [ -r "$state_db" ] || { echo "cannot read $state_db" >&2; exit 2; }
+case "$out/" in "$identity/"*) echo "--out must be outside --identity" >&2; exit 2 ;; esac
 if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then echo "--out must be new or empty: $out" >&2; exit 2; fi
 mkdir -p "$out"
-out=$(cd "$out" && pwd)
-identity=$(cd "$identity" && pwd)
 
-db_uri="file:$(cd "$(dirname "$state_db")" && pwd)/$(basename "$state_db")?mode=ro&immutable=1"
+# SQLite URI of an absolute path: %, ? and # are escaped so the path is literal.
+db_uri="file:$(printf '%s' "$state_db" | sed -e 's/%/%25/g' -e 's/?/%3F/g' -e 's/#/%23/g')?mode=ro&immutable=1"
 deferral_where="migrationId='rail-scope-v1-identity-deferred'"
 [ "$(sqlite3 -readonly "$db_uri" "SELECT COUNT(*) FROM rail_scope_migrations WHERE $deferral_where")" = 1 ] ||
   { echo "state.db holds no rail-scope-v1-identity-deferred report" >&2; exit 2; }
@@ -57,9 +65,12 @@ sqlite3 -readonly "$db_uri" "SELECT reportJson FROM rail_scope_migrations WHERE 
 sqlite3 -readonly "$db_uri" \
   "SELECT DISTINCT archetype FROM sessions WHERE state='active' ORDER BY 1" >"$out/roles.txt"
 
-# Scratch HOME and base dir, port 0, no inherited Tightbeam or release identity.
+# Scratch HOME and base dir, port 0; no inherited Tightbeam, release or Git
+# repository settings, and no system or user Git configuration.
 orig_home=$HOME
-for name in $(env | sed -n 's/^\(\(TIGHTBEAM\|RELEASE\)_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+for name in $(env | sed -n 's/^\(\(TIGHTBEAM\|RELEASE\|GIT\)_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+unset XDG_CONFIG_HOME
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export MIX_HOME="${MIX_HOME:-$orig_home/.mix}" HEX_HOME="${HEX_HOME:-$orig_home/.hex}"
 export CARGO_HOME="${CARGO_HOME:-$orig_home/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$orig_home/.rustup}"
 export MISE_DATA_DIR="${MISE_DATA_DIR:-$orig_home/.local/share/mise}"
@@ -69,17 +80,17 @@ export MISE_STATE_DIR="${MISE_STATE_DIR:-$orig_home/.local/state/mise}"
 export HOME="$out/home" LANG=C.UTF-8 LC_ALL=C.UTF-8 TIGHTBEAM_PORT=0
 mkdir -p "$HOME"
 
-probe() { # label tree
+probe() { # label tree [rows-db-uri]
   base="$out/$1-base"
   mkdir -p "$base/identity"
   cp -a "$identity/." "$base/identity"
   (cd "$2" && TIGHTBEAM_BASE_DIR="$base" BASE="$base" DEFERRAL="$out/deferral.json" \
-    ROLES="$out/roles.txt" OUT="$out/$1.json" MIX_ENV=test \
+    ROLES="$out/roles.txt" OUT="$out/$1.json" ROWS_DB_URI="${3:-}" MIX_ENV=test \
     mix run --no-start "$here/served_law_probe.exs") >"$out/$1.log" 2>&1 ||
     { echo "$1 probe failed; see $out/$1.log" >&2; exit 2; }
 }
 probe running "$live_tree"
-probe candidate "$candidate_tree"
+probe candidate "$candidate_tree" "$db_uri"
 
 status=0
 python3 -I "$here/served_law_diff.py" "$out/running.json" "$out/candidate.json" "$out" || status=$?

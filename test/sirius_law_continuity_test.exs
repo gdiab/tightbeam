@@ -22,6 +22,7 @@ defmodule Tightbeam.SiriusLawContinuityTest do
   # A kungfu-qualified live role; organization-wide law must reach it too.
   @kungfu_role "uncle-enzo.exec"
   @refs ["main", "tightbeam/live", "tightbeam/upstream", "tightbeam/product-baseline"]
+  @row_families ~w(waiver remedy recurrence-episode recurrence-delivery recurrence-observation recurrence-receipt recurrence-event wake-delivery wake-policy wake-origin decision-request)
   @seeds ~w(rails/github-auth.toml rails/tightbeam-probe.toml rules/row-reaction-handoff.toml rules/row-reaction-work-items.toml)
 
   setup do
@@ -326,8 +327,12 @@ defmodule Tightbeam.SiriusLawContinuityTest do
   # and do not stop boot. The official view still treats the name as ambiguous.
   test "rows naming a served flat statute stay bare beside a kungfu copy of its name", ctx do
     sirius_shaped_identity!(ctx.base)
-    guard_bundle!(ctx.dir, "guard", @learned_statute)
+    # A receipt-released flat statute shared by two bundles, and an
+    # organization flat statute shared by one.
+    guard_bundle!(ctx.dir, "guard", [@learned_statute, @org_statute])
+    guard_bundle!(ctx.dir, "warden", [@learned_statute])
     commit!(ctx.dir)
+    insert_rows_naming!(ctx.db, @org_statute)
     rows = insert_rows_naming!(ctx.db, @learned_statute)
 
     assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
@@ -344,6 +349,7 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
     flat = RailScopeMigration.plan!(ctx.base, nil, nil, law_view: :legacy_flat)
     assert flat.rail_map[@learned_statute] == @learned_statute
+    assert flat.rail_map[@org_statute] == @org_statute
     assert RailScopeMigration.plan!(ctx.base).rail_map[@learned_statute] == :ambiguous
   end
 
@@ -355,18 +361,41 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     guard_bundle!(ctx.dir, "warden", "shared-guard")
     commit!(ctx.dir)
     before = snapshot(ctx.dir)
-    rows = insert_rows_naming!(ctx.db, "shared-guard")
 
     flat = RailScopeMigration.plan!(ctx.base, nil, nil, law_view: :legacy_flat)
     assert flat.rail_map["shared-guard"] == :ambiguous
 
-    assert_raise ArgumentError, ~r/names ambiguous rail shared-guard/, fn ->
-      RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    # Each row family refuses on its own.
+    for family <- @row_families do
+      insert_row_naming!(ctx.db, family, "shared-guard")
+      rows = rows_naming(ctx.db)
+
+      assert_raise ArgumentError, ~r/names ambiguous rail shared-guard/, fn ->
+        RailScopeMigration.first_boot!(ctx.base, ctx.db)
+      end
+
+      assert rows_naming(ctx.db) == rows, family
+      clear_rows!(ctx.db)
     end
 
-    assert rows_naming(ctx.db) == rows
     assert snapshot(ctx.dir) == before
     refute RailScopeMigration.identity_deferred?(ctx.db)
+  end
+
+  # A flat rule and a kungfu statute share a short name. A row naming the
+  # statute cannot mean the flat rule, so the name stays ambiguous.
+  test "a flat rail of another kind does not resolve a shared short name", ctx do
+    sirius_shaped_identity!(ctx.base)
+    guard_bundle!(ctx.dir, "guard", [@learned_rule])
+    commit!(ctx.dir)
+
+    flat = RailScopeMigration.plan!(ctx.base, nil, nil, law_view: :legacy_flat)
+    assert flat.rail_map[@learned_rule] == :ambiguous
+    insert_row_naming!(ctx.db, "remedy", @learned_rule)
+
+    assert_raise ArgumentError, ~r/names ambiguous rail #{@learned_rule}/, fn ->
+      RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    end
   end
 
   # Sirius already holds the deferral row, so every later boot re-plans.
@@ -796,9 +825,9 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
   # The law the gateway serves now, per archetype: every loaded statute, rule,
   # policy and reaction whose scope covers that archetype.
-  # A kungfu bundle declaring one statute under `short`, scoped to its own
+  # A kungfu bundle declaring one statute per short name, scoped to its own
   # archetype.
-  defp guard_bundle!(dir, bundle, short) do
+  defp guard_bundle!(dir, bundle, shorts) do
     root = Path.join(dir, "kungfu/#{bundle}")
     File.mkdir_p!(Path.join(root, "rails"))
     File.mkdir_p!(Path.join(root, "archetypes"))
@@ -814,15 +843,20 @@ defmodule Tightbeam.SiriusLawContinuityTest do
       ~s(name = "watcher"\nskills = []\nwhere = ["*"]\n)
     )
 
-    File.write!(Path.join(root, "rails/guard.toml"), """
-    [[statute]]
-    name = "#{short}"
-    archetypes = ["#{bundle}.watcher"]
-    on = "tool-call"
-    tool = "Bash"
-    action = "git-reset-hard"
-    text = "Guard copy."
-    """)
+    File.write!(
+      Path.join(root, "rails/guard.toml"),
+      Enum.map_join(List.wrap(shorts), "\n", fn short ->
+        """
+        [[statute]]
+        name = "#{short}"
+        archetypes = ["#{bundle}.watcher"]
+        on = "tool-call"
+        tool = "Bash"
+        action = "git-reset-hard"
+        text = "Guard copy."
+        """
+      end)
+    )
 
     paths = [
       "kungfu/#{bundle}/archetypes/watcher.toml",
@@ -836,40 +870,93 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     )
   end
 
-  # Active rows of each kind the row pass reads, naming `name` bare.
+  # Active rows of each kind the row pass reads, each naming `name` bare.
   defp insert_rows_naming!(db, name) do
-    {:ok, _} =
-      DB.query(
-        db,
-        "INSERT INTO escalation_waivers(id,raiserId,statuteName,grantedBy,grantedAt) VALUES('ew_1','session:s1',?1,'user:george',1)",
-        [name]
-      )
-
-    {:ok, _} =
-      DB.query(
-        db,
-        "INSERT INTO rail_remedy_episodes(statute,subject,status,occurrence,rewakeCount,claimToken,openedAt) VALUES(?1,'subject-1','live',1,0,'claim-1',1)",
-        [name]
-      )
-
-    {:ok, _} =
-      DB.query(
-        db,
-        "INSERT INTO wakes(wakeId,sessionKey,origin,prompt,dueAt,createdAt,state,deliveryRule) VALUES('w-1','s1',?2,'p',1,1,'pending',?1)",
-        [name, "remedy:" <> name]
-      )
-
+    Enum.each(@row_families, &insert_row_naming!(db, &1, name))
     rows_naming(db)
   end
 
+  defp insert_row_naming!(db, family, name) do
+    {sql, args} = row_insert(family, name)
+    {:ok, _} = DB.query(db, sql, args)
+  end
+
+  defp row_insert("waiver", name),
+    do:
+      {"INSERT INTO escalation_waivers(id,raiserId,statuteName,grantedBy,grantedAt) VALUES('ew-'||?1,'session:s1',?1,'user:george',1)",
+       [name]}
+
+  defp row_insert("remedy", name),
+    do:
+      {"INSERT INTO rail_remedy_episodes(statute,subject,status,occurrence,rewakeCount,claimToken,openedAt) VALUES(?1,'subject-'||?1,'live',1,0,'claim',1)",
+       [name]}
+
+  defp row_insert("recurrence-episode", name),
+    do:
+      {"INSERT INTO recurrence_suppression_episodes(statute,targetSession,subject,fingerprintDigest,generation,openedEvidenceSequence,openedOccurrenceSequence) VALUES(?1,'s1','subject','fp',1,1,1)",
+       [name]}
+
+  defp row_insert("recurrence-delivery", name),
+    do:
+      {"INSERT INTO recurrence_suppression_deliveries(statute,subject,receiptId,dispatchKey,state) VALUES(?1,'subject','r1','dk-'||?1,'pending')",
+       [name]}
+
+  defp row_insert("recurrence-observation", name),
+    do:
+      {"INSERT INTO recurrence_suppression_fact_observations(statute,targetSession,subject,fingerprintDigest,generation,phase,signature,matched) VALUES(?1,'s1','subject','fp',1,'recovered','sig',1)",
+       [name]}
+
+  defp row_insert("recurrence-receipt", name),
+    do:
+      {"INSERT INTO recurrence_suppression_receipts(statute,targetSession,subject,fingerprintDigest,generation,receiptId,outcome) VALUES(?1,'s1','subject','fp',1,'r1','ok')",
+       [name]}
+
+  defp row_insert("recurrence-event", name),
+    do:
+      {"INSERT INTO recurrence_suppression_events(ts,outcome,statute,subject,generation,suppressedCount,cause,principal) VALUES(1,'ok',?1,'subject',1,0,'cause','principal')",
+       [name]}
+
+  defp row_insert("wake-delivery", name),
+    do:
+      {"INSERT INTO wakes(wakeId,sessionKey,origin,prompt,dueAt,createdAt,state,deliveryRule) VALUES('wd-'||?1,'s1','process:fixture','p',1,1,'pending',?1)",
+       [name]}
+
+  defp row_insert("wake-policy", name),
+    do:
+      {"INSERT INTO wakes(wakeId,sessionKey,origin,prompt,dueAt,createdAt,state,selectedPolicyName) VALUES('wp-'||?1,'s1','process:fixture','p',1,1,'pending',?1)",
+       [name]}
+
+  defp row_insert("wake-origin", name),
+    do:
+      {"INSERT INTO wakes(wakeId,sessionKey,origin,prompt,dueAt,createdAt,state) VALUES('wo-'||?1,'s1','remedy:'||?1,'p',1,1,'pending')",
+       [name]}
+
+  defp row_insert("decision-request", name),
+    do:
+      {"INSERT INTO decision_requests(id,kind,raiserId,ownerUserId,raisedAt,deadlineAt,statuteName,actionKey,question,context,status) VALUES('dr-'||?1,'statute','session:s1','user:george',1,2,?1,'action','q','c','open')",
+       [name]}
+
+  @row_tables [
+    {"escalation_waivers", "statuteName"},
+    {"rail_remedy_episodes", "statute"},
+    {"recurrence_suppression_episodes", "statute"},
+    {"recurrence_suppression_deliveries", "statute"},
+    {"recurrence_suppression_fact_observations", "statute"},
+    {"recurrence_suppression_receipts", "statute"},
+    {"recurrence_suppression_events", "statute"},
+    {"wakes", "deliveryRule,selectedPolicyName,origin"},
+    {"decision_requests", "statuteName"}
+  ]
+
   defp rows_naming(db) do
-    {:ok, waivers} = DB.query(db, "SELECT statuteName FROM escalation_waivers ORDER BY id")
-    {:ok, episodes} = DB.query(db, "SELECT statute FROM rail_remedy_episodes ORDER BY subject")
+    for {table, columns} <- @row_tables do
+      {:ok, rows} = DB.query(db, "SELECT #{columns} FROM #{table} ORDER BY rowid")
+      {table, rows}
+    end
+  end
 
-    {:ok, wakes} =
-      DB.query(db, "SELECT deliveryRule,origin FROM wakes WHERE wakeId='w-1'")
-
-    {waivers, episodes, wakes}
+  defp clear_rows!(db) do
+    for {table, _columns} <- @row_tables, do: {:ok, _} = DB.query(db, "DELETE FROM #{table}")
   end
 
   # A flat rule learned by the bundle that compares a foreign archetype: the
