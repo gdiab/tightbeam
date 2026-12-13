@@ -369,6 +369,57 @@ defmodule Tightbeam.CredentialHealthContractTest do
     end
   end
 
+  describe "response size bound" do
+    # A body the client would otherwise accept, padded with JSON whitespace: 4096 bytes is
+    # read and validated, 4097 is refused before validation.
+    test "the client accepts a valid body of exactly 4096 bytes and refuses 4097", ctx do
+      body =
+        JSON.encode!(%{
+          schemaVersion: 1,
+          result: "ok",
+          instance: ctx.instance,
+          version: CliCompatibility.required_version()
+        })
+
+      for {size, status, result} <- [{4_096, 0, "ok"}, {4_097, 1, "unavailable"}] do
+        padded = body <> String.duplicate(" ", size - byte_size(body))
+        assert byte_size(padded) == size
+        port = fixed_body_server(padded)
+
+        File.write!(
+          Path.join(ctx.base, "gateway.json"),
+          JSON.encode!(%{port: port, cliToken: @org_token})
+        )
+
+        outcome = invoke(ctx, [])
+        assert outcome.status == status, "#{size} bytes"
+        assert JSON.decode!(outcome.stdout)["result"] == result, "#{size} bytes"
+      end
+    end
+  end
+
+  defmodule FixedBody do
+    @moduledoc false
+    @behaviour Plug
+
+    @impl Plug
+    def init(body), do: body
+
+    @impl Plug
+    def call(conn, body), do: Plug.Conn.send_resp(conn, 200, body)
+  end
+
+  defp fixed_body_server(body) do
+    pid =
+      start_supervised!(
+        {Bandit, plug: {FixedBody, body}, ip: {127, 0, 0, 1}, port: 0, startup_log: false},
+        id: make_ref()
+      )
+
+    {:ok, {_bound_ip, port}} = ThousandIsland.listener_info(pid)
+    port
+  end
+
   defp expected_line(ctx, result) do
     ~s({"endpoint":{"host":"127.0.0.1","port":#{ctx.port}},"endpointSource":"default",) <>
       ~s("instance":{"host":"#{ctx.instance["host"]}","id":"#{ctx.instance["id"]}"},) <>
