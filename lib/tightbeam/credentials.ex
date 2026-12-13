@@ -261,7 +261,13 @@ defmodule Tightbeam.Credentials do
     with {:ok, %{target: target, home: home}} <- account_target(config, account) do
       module = Harness.parse!(harness)
       credential_kind = decode_kind(kind)
-      transport = Map.get(config, :account_credential_transport, &Support.credential_transport/2)
+
+      transport =
+        Map.get(
+          config,
+          :account_credential_transport,
+          &Tightbeam.Harness.Support.credential_transport/2
+        )
 
       if module.credential_ready?(target, home) do
         module.credential_live?(target, home,

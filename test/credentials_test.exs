@@ -30,6 +30,50 @@ defmodule Tightbeam.CredentialsTest do
     %{base: base}
   end
 
+  test "account checks without an injected transport use the harness credential transport",
+       %{base: base} do
+    alias Tightbeam.{DB, Homes, Placement, ProviderAccounts, Schema}
+
+    # Tightbeam.TestCase restores the application environment after the test.
+    Application.put_env(:tightbeam, :provider_accounts_enabled, true)
+    db = start_supervised!({DB, path: ":memory:", name: :default_account_transport_db})
+    :ok = Schema.ensure_all(db)
+    host = Placement.local_host_name()
+
+    {:ok, %{"id" => id, "slot" => slot}} =
+      ProviderAccounts.onboarding_target(db, host, "openai", "codex", "new", "Probe")
+
+    assert {:ok, :ok} =
+             ProviderAccounts.mark_signed_in(db, id, %{"identityReason" => "not_checked"})
+
+    account = ProviderAccounts.get(db, id)
+    home = Homes.home_path(base, host, :codex, slot)
+    File.mkdir_p!(home)
+    path = Path.join(home, "auth.json")
+    File.write!(path, "{}")
+    parent = self()
+
+    # No :account_credential_transport, as in production: the default transport runs
+    # the probe through the target's runner, which answers here as the provider would.
+    config = %{
+      base_dir: base,
+      db: db,
+      sh: fn argv ->
+        send(parent, {:probe, argv})
+        {JSON.encode!(%{status: 401, headers: %{}, body: ""}), 0}
+      end
+    }
+
+    # A transport that cannot be called is rescued into an "unknown" answer, so a broken
+    # default shows up as "unknown" here rather than as a crash.
+    assert Credentials.verify_account(config, account) == {:verified, "rejected_by_provider"}
+    assert_received {:probe, ["node" | _] = argv}
+    assert List.last(argv) == path
+
+    assert Credentials.account_login_rejected?(config, account)
+    assert_received {:probe, _argv}
+  end
+
   test "disabling accounts after native shared finish cannot expose an older credential", %{
     base: base
   } do
