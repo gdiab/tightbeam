@@ -134,6 +134,8 @@ defmodule Tightbeam.CredentialHealthContractTest do
       assert is_integer(doc["endpoint"]["port"])
       assert doc["instance"]["id"] == ctx.instance["id"]
       assert is_binary(doc["version"]) and doc["version"] != ""
+      # FR-4 normalizes a strict semver and refuses anything that does not parse.
+      assert {:ok, %Version{}} = Version.parse(doc["version"])
       # Exactly one occurrence of each key: the reader refuses duplicate keys.
       for key <- ~w(result endpoint endpointSource instance version) do
         assert length(String.split(line, ~s("#{key}":))) == 2
@@ -161,6 +163,30 @@ defmodule Tightbeam.CredentialHealthContractTest do
       assert result.status == 1
       assert result.stderr == ""
       assert result.stdout == expected_line(ctx, "instance_mismatch")
+    end
+
+    test "the implicit binding still applies when --expect-instance matches the answer", ctx do
+      other = %{"id" => String.duplicate("b", 64), "host" => "testhost"}
+
+      port =
+        fixed_body_server(
+          JSON.encode!(%{
+            schemaVersion: 1,
+            result: "ok",
+            instance: other,
+            version: CliCompatibility.required_version()
+          })
+        )
+
+      File.write!(
+        Path.join(ctx.base, "gateway.json"),
+        JSON.encode!(%{port: port, cliToken: @org_token})
+      )
+
+      result = invoke(ctx, ["--expect-instance", other["id"]])
+      assert result.status == 1
+      assert JSON.decode!(result.stdout)["result"] == "instance_mismatch"
+      assert JSON.decode!(result.stdout)["instance"] == other
     end
 
     test "a gateway.json that names another gateway is an implicit instance_mismatch", ctx do
@@ -440,6 +466,53 @@ defmodule Tightbeam.CredentialHealthContractTest do
         outcome = invoke(ctx, [])
         assert outcome.status == status, "#{size} bytes"
         assert JSON.decode!(outcome.stdout)["result"] == result, "#{size} bytes"
+      end
+    end
+  end
+
+  describe "server body schema and field bounds" do
+    test "only schemaVersion 1 with bounded printable host and version is accepted", ctx do
+      body = fn fields ->
+        %{
+          "schemaVersion" => 1,
+          "result" => "ok",
+          "instance" => ctx.instance,
+          "version" => CliCompatibility.required_version()
+        }
+        |> Map.merge(fields)
+        |> JSON.encode!()
+      end
+
+      host = fn length ->
+        %{"instance" => %{ctx.instance | "host" => String.duplicate("h", length)}}
+      end
+
+      cases = [
+        {body.(%{}), "ok"},
+        {body.(host.(255)), "ok"},
+        {body.(%{"version" => String.duplicate("9", 64)}), "ok"},
+        {body.(%{"schemaVersion" => 2}), "unavailable"},
+        {body.(%{"schemaVersion" => "1"}), "unavailable"},
+        {body.(%{"schemaVersion" => 1.0}), "unavailable"},
+        {body.(host.(256)), "unavailable"},
+        {body.(host.(0)), "unavailable"},
+        {body.(%{"version" => String.duplicate("9", 65)}), "unavailable"},
+        {body.(%{"version" => ""}), "unavailable"},
+        {body.(%{"version" => "0.1.17\u00e9"}), "unavailable"},
+        {body.(%{"instance" => %{ctx.instance | "host" => "a\u0007b"}}), "unavailable"}
+      ]
+
+      for {encoded, expected} <- cases do
+        port = fixed_body_server(encoded)
+
+        File.write!(
+          Path.join(ctx.base, "gateway.json"),
+          JSON.encode!(%{port: port, cliToken: @org_token})
+        )
+
+        outcome = invoke(ctx, [])
+        assert JSON.decode!(outcome.stdout)["result"] == expected, encoded
+        assert outcome.status == if(expected == "ok", do: 0, else: 1), encoded
       end
     end
   end
