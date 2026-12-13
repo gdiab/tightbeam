@@ -320,6 +320,55 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     end
   end
 
+  # Sirius serves five flat no-git-* statutes under their bare names beside
+  # uncle-enzo's qualified copies. In the legacy-flat view a bare name with a
+  # flat owner means the flat rail, so active rows naming it stay as they are
+  # and do not stop boot. The official view still treats the name as ambiguous.
+  test "rows naming a served flat statute stay bare beside a kungfu copy of its name", ctx do
+    sirius_shaped_identity!(ctx.base)
+    guard_bundle!(ctx.dir, "guard", @learned_statute)
+    commit!(ctx.dir)
+    rows = insert_rows_naming!(ctx.db, @learned_statute)
+
+    assert :ok = RailScopeMigration.first_boot_preflight!(ctx.base, ctx.db)
+    assert %{"status" => "identity-deferred"} = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    assert rows_naming(ctx.db) == rows
+
+    # Every later deferred boot re-runs the row pass; it still passes.
+    assert %{"status" => "identity-deferred"} = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    assert rows_naming(ctx.db) == rows
+
+    Gateway.load_law!(%{base_dir: ctx.base, db: ctx.db})
+    assert %{archetypes: ["*"]} = Enum.find(Rails.statutes(), &(&1.name == @learned_statute))
+    assert Enum.find(Rails.statutes(), &(&1.name == "guard.#{@learned_statute}"))
+
+    flat = RailScopeMigration.plan!(ctx.base, nil, nil, law_view: :legacy_flat)
+    assert flat.rail_map[@learned_statute] == @learned_statute
+    assert RailScopeMigration.plan!(ctx.base).rail_map[@learned_statute] == :ambiguous
+  end
+
+  # Two bundles share a short name and no flat rail declares it: a bare
+  # reference has no served owner, so the row pass still refuses.
+  test "a short name with no flat owner stays ambiguous and refuses", ctx do
+    sirius_shaped_identity!(ctx.base)
+    guard_bundle!(ctx.dir, "guard", "shared-guard")
+    guard_bundle!(ctx.dir, "warden", "shared-guard")
+    commit!(ctx.dir)
+    before = snapshot(ctx.dir)
+    rows = insert_rows_naming!(ctx.db, "shared-guard")
+
+    flat = RailScopeMigration.plan!(ctx.base, nil, nil, law_view: :legacy_flat)
+    assert flat.rail_map["shared-guard"] == :ambiguous
+
+    assert_raise ArgumentError, ~r/names ambiguous rail shared-guard/, fn ->
+      RailScopeMigration.first_boot!(ctx.base, ctx.db)
+    end
+
+    assert rows_naming(ctx.db) == rows
+    assert snapshot(ctx.dir) == before
+    refute RailScopeMigration.identity_deferred?(ctx.db)
+  end
+
   # Sirius already holds the deferral row, so every later boot re-plans.
   test "a base that already deferred still refuses a dirty identity in preflight", ctx do
     sirius_shaped_identity!(ctx.base)
@@ -351,42 +400,7 @@ defmodule Tightbeam.SiriusLawContinuityTest do
   # statutes do on Sirius) keeps its owner, qualified name and scope.
   test "kungfu-scoped law keeps its bundle scope in the legacy-flat view", ctx do
     sirius_shaped_identity!(ctx.base)
-    guard = Path.join(ctx.dir, "kungfu/guard")
-    File.mkdir_p!(Path.join(guard, "rails"))
-    File.mkdir_p!(Path.join(guard, "archetypes"))
-
-    File.write!(Path.join(guard, "manifest.toml"), """
-    name = "guard"
-    purpose = "Fixture guard practice."
-    root_archetype = "guard.watcher"
-    """)
-
-    File.write!(
-      Path.join(guard, "archetypes/watcher.toml"),
-      ~s(name = "watcher"\nskills = []\nwhere = ["*"]\n)
-    )
-
-    File.write!(Path.join(guard, "rails/guard.toml"), """
-    [[statute]]
-    name = "#{@learned_statute}"
-    archetypes = ["guard.watcher"]
-    on = "tool-call"
-    tool = "Bash"
-    action = "git-reset-hard"
-    text = "Guard copy."
-    """)
-
-    paths = [
-      "kungfu/guard/archetypes/watcher.toml",
-      "kungfu/guard/manifest.toml",
-      "kungfu/guard/rails/guard.toml"
-    ]
-
-    File.write!(
-      Path.join(guard, "installed.toml"),
-      "name = \"guard\"\npaths = #{inspect(paths)}\n"
-    )
-
+    guard_bundle!(ctx.dir, "guard", @learned_statute)
     commit!(ctx.dir)
     _ = RailScopeMigration.first_boot!(ctx.base, ctx.db)
     Gateway.load_law!(%{base_dir: ctx.base, db: ctx.db})
@@ -782,6 +796,82 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
   # The law the gateway serves now, per archetype: every loaded statute, rule,
   # policy and reaction whose scope covers that archetype.
+  # A kungfu bundle declaring one statute under `short`, scoped to its own
+  # archetype.
+  defp guard_bundle!(dir, bundle, short) do
+    root = Path.join(dir, "kungfu/#{bundle}")
+    File.mkdir_p!(Path.join(root, "rails"))
+    File.mkdir_p!(Path.join(root, "archetypes"))
+
+    File.write!(Path.join(root, "manifest.toml"), """
+    name = "#{bundle}"
+    purpose = "Fixture #{bundle} practice."
+    root_archetype = "#{bundle}.watcher"
+    """)
+
+    File.write!(
+      Path.join(root, "archetypes/watcher.toml"),
+      ~s(name = "watcher"\nskills = []\nwhere = ["*"]\n)
+    )
+
+    File.write!(Path.join(root, "rails/guard.toml"), """
+    [[statute]]
+    name = "#{short}"
+    archetypes = ["#{bundle}.watcher"]
+    on = "tool-call"
+    tool = "Bash"
+    action = "git-reset-hard"
+    text = "Guard copy."
+    """)
+
+    paths = [
+      "kungfu/#{bundle}/archetypes/watcher.toml",
+      "kungfu/#{bundle}/manifest.toml",
+      "kungfu/#{bundle}/rails/guard.toml"
+    ]
+
+    File.write!(
+      Path.join(root, "installed.toml"),
+      "name = \"#{bundle}\"\npaths = #{inspect(paths)}\n"
+    )
+  end
+
+  # Active rows of each kind the row pass reads, naming `name` bare.
+  defp insert_rows_naming!(db, name) do
+    {:ok, _} =
+      DB.query(
+        db,
+        "INSERT INTO escalation_waivers(id,raiserId,statuteName,grantedBy,grantedAt) VALUES('ew_1','session:s1',?1,'user:george',1)",
+        [name]
+      )
+
+    {:ok, _} =
+      DB.query(
+        db,
+        "INSERT INTO rail_remedy_episodes(statute,subject,status,occurrence,rewakeCount,claimToken,openedAt) VALUES(?1,'subject-1','live',1,0,'claim-1',1)",
+        [name]
+      )
+
+    {:ok, _} =
+      DB.query(
+        db,
+        "INSERT INTO wakes(wakeId,sessionKey,origin,prompt,dueAt,createdAt,state,deliveryRule) VALUES('w-1','s1',?2,'p',1,1,'pending',?1)",
+        [name, "remedy:" <> name]
+      )
+
+    rows_naming(db)
+  end
+
+  defp rows_naming(db) do
+    {:ok, waivers} = DB.query(db, "SELECT statuteName FROM escalation_waivers ORDER BY id")
+    {:ok, episodes} = DB.query(db, "SELECT statute FROM rail_remedy_episodes ORDER BY subject")
+
+    {:ok, wakes} =
+      DB.query(db, "SELECT deliveryRule,origin FROM wakes WHERE wakeId='w-1'")
+
+    {waivers, episodes, wakes}
+  end
+
   # A flat rule learned by the bundle that compares a foreign archetype: the
   # official view stops on it, the legacy-flat view serves it to everyone.
   defp official_only_stop!(dir) do

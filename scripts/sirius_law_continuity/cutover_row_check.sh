@@ -1,0 +1,92 @@
+#!/bin/sh
+# Sirius law continuity install preflight: rows that would make the candidate's
+# deferred first boot refuse after schema work has published build-owner.json
+# (RailScopeMigration's row pass), plus the markers the deferral needs.
+#
+# usage: cutover_row_check.sh --state-db FILE --ambiguous-rails FILE \
+#          --ambiguous-archetypes FILE
+#
+#   --state-db              a stopped or frozen copy of the installed state.db;
+#                           read only (opened with immutable=1)
+#   --ambiguous-rails       names the candidate's legacy-flat plan leaves
+#                           ambiguous, one per line (served_law_preflight.sh
+#                           writes OUT/ambiguous-rails.txt; it may be empty)
+#   --ambiguous-archetypes  the same for archetype names
+#                           (OUT/ambiguous-archetypes.txt)
+#
+# Prints one "<check>\t<count>" line per check. Needs sqlite3 on PATH.
+# Exit status: 0 every count is 0; 1 some count is not 0; 2 bad input.
+set -eu
+
+state_db= rails= archetypes=
+usage() { sed -n '2,18p' "$0" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --state-db) state_db=$2; shift 2 ;;
+    --ambiguous-rails) rails=$2; shift 2 ;;
+    --ambiguous-archetypes) archetypes=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[ -n "$state_db" ] && [ -n "$rails" ] && [ -n "$archetypes" ] || usage
+[ -r "$state_db" ] || { echo "cannot read $state_db" >&2; exit 2; }
+
+# A SQL row source of the names in a file; names are checked, never quoted in.
+names_cte() { # file
+  [ -r "$1" ] || { echo "cannot read $1" >&2; exit 2; }
+  if grep -vqE '^[A-Za-z0-9][A-Za-z0-9._-]*$' "$1"; then
+    echo "unexpected name in $1" >&2; exit 2
+  fi
+  if [ -s "$1" ]; then
+    sed "s/.*/SELECT '&'/" "$1" | paste -sd'|' | sed 's/|/ UNION ALL /g'
+  else
+    echo "SELECT NULL WHERE 0"
+  fi
+}
+amb=$(names_cte "$rails")
+arch=$(names_cte "$archetypes")
+db_uri="file:$(cd "$(dirname "$state_db")" && pwd)/$(basename "$state_db")?mode=ro&immutable=1"
+
+result=$(sqlite3 -readonly -separator '	' "$db_uri" <<SQL
+WITH amb(name) AS ($amb), arch(name) AS ($arch)
+SELECT 'deferral row missing', CASE WHEN COUNT(*) = 1 THEN 0 ELSE 1 END
+  FROM rail_scope_migrations WHERE migrationId = 'rail-scope-v1-identity-deferred'
+UNION ALL SELECT 'rail-scope-v1 row', COUNT(*) FROM rail_scope_migrations WHERE migrationId = 'rail-scope-v1'
+UNION ALL SELECT 'first-run-tour row', COUNT(*) FROM org_settings WHERE key = 'first-run-tour'
+UNION ALL SELECT 'live waivers naming an ambiguous rail', COUNT(*) FROM escalation_waivers
+  WHERE revokedAt IS NULL AND statuteName IN (SELECT name FROM amb)
+UNION ALL SELECT 'open statute decision requests naming an ambiguous rail', COUNT(*) FROM decision_requests
+  WHERE kind = 'statute' AND status = 'open' AND statuteName IN (SELECT name FROM amb)
+UNION ALL SELECT 'active remedy episodes naming an ambiguous rail', COUNT(*) FROM rail_remedy_episodes
+  WHERE status IN ('claimed', 'dispatched', 'live') AND statute IN (SELECT name FROM amb)
+UNION ALL SELECT 'recurrence rows naming an ambiguous rail',
+  (SELECT COUNT(*) FROM recurrence_suppression_episodes WHERE statute IN (SELECT name FROM amb))
+  + (SELECT COUNT(*) FROM recurrence_suppression_deliveries WHERE statute IN (SELECT name FROM amb))
+  + (SELECT COUNT(*) FROM recurrence_suppression_fact_observations WHERE statute IN (SELECT name FROM amb))
+  + (SELECT COUNT(*) FROM recurrence_suppression_receipts WHERE statute IN (SELECT name FROM amb))
+  + (SELECT COUNT(*) FROM recurrence_suppression_events WHERE statute IN (SELECT name FROM amb))
+UNION ALL SELECT 'pending wakes naming an ambiguous rail', COUNT(*) FROM wakes
+  WHERE state = 'pending' AND (deliveryRule IN (SELECT name FROM amb)
+    OR selectedPolicyName IN (SELECT name FROM amb)
+    OR origin IN (SELECT 'remedy:' || name FROM amb))
+UNION ALL SELECT 'subtree guidance scopes not a JSON string list', COUNT(*) FROM subtree_guidance_entries
+  WHERE archetypes IS NOT NULL AND (json_valid(archetypes) = 0 OR json_type(archetypes) <> 'array'
+    OR EXISTS (SELECT 1 FROM json_each(archetypes) WHERE json_each.type <> 'text'))
+UNION ALL SELECT 'sessions with an ambiguous archetype', COUNT(*) FROM sessions
+  WHERE archetype IN (SELECT name FROM arch)
+UNION ALL SELECT 'default archetype ambiguous', COUNT(*) FROM org_settings
+  WHERE key = 'default-archetype' AND value IN (SELECT name FROM arch)
+UNION ALL SELECT 'subtree guidance scopes naming an ambiguous archetype', COUNT(*) FROM subtree_guidance_entries
+  WHERE archetypes IS NOT NULL AND json_valid(archetypes) AND json_type(archetypes) = 'array'
+    AND EXISTS (SELECT 1 FROM json_each(archetypes) WHERE json_each.value IN (SELECT name FROM arch));
+SQL
+) || { echo "sqlite3 failed on $state_db" >&2; exit 2; }
+
+printf '%s\n' "$result"
+[ "$(printf '%s\n' "$result" | grep -c .)" -eq 12 ] ||
+  { echo "expected 12 checks from $state_db" >&2; exit 2; }
+if printf '%s\n' "$result" | awk -F '\t' '$2 != 0 { bad = 1 } END { exit bad ? 0 : 1 }'; then
+  echo "cutover row check: FAILED" >&2
+  exit 1
+fi
+echo "cutover row check: passed"

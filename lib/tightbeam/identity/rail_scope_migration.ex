@@ -531,7 +531,8 @@ defmodule Tightbeam.Identity.RailScopeMigration do
       rewritten_names: [],
       removed_entries: reaction_scan.removed_entries,
       flagged_conditions: [],
-      stops: duplicate_stops ++ reaction_scan.stops
+      stops: duplicate_stops ++ reaction_scan.stops,
+      law_view: Keyword.get(opts, :law_view)
     }
 
     upstream = plan_upstream(initial)
@@ -1467,8 +1468,7 @@ defmodule Tightbeam.Identity.RailScopeMigration do
       |> Map.new(fn {short, owners} ->
         owners = Enum.uniq(owners)
 
-        {short,
-         if(length(owners) == 1, do: Provenance.qualify(hd(owners), short), else: :ambiguous)}
+        {short, rail_target(owners, short, plan.law_view)}
       end)
 
     # Short rail names may legitimately coexist across sources. Keep them
@@ -1476,6 +1476,17 @@ defmodule Tightbeam.Identity.RailScopeMigration do
     # duplicate declarations alone are valid under the qualified namespace.
     %{plan | rail_map: map}
   end
+
+  defp rail_target([owner], short, _law_view), do: Provenance.qualify(owner, short)
+
+  # The legacy-flat view serves a flat (substrate) rail under its bare name,
+  # beside the qualified names of kungfu rails sharing its short name, so a
+  # bare reference names the flat rail.
+  defp rail_target(owners, short, :legacy_flat) do
+    if :substrate in owners, do: short, else: :ambiguous
+  end
+
+  defp rail_target(_owners, _short, _law_view), do: :ambiguous
 
   defp finalize_plan(plan) do
     writes =
