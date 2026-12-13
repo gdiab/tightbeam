@@ -257,17 +257,20 @@ defmodule Tightbeam.CredentialHealthContractTest do
 
   describe "loopback-only endpoints" do
     test "every non-loopback or non-literal endpoint is refused before any contact", ctx do
+      # Every non-local host here is never routed (RFC 5737 TEST-NET-1, RFC 6761 .invalid),
+      # so a regressed refusal still cannot reach a live host.
       refused = [
         "http://localhost:#{ctx.port}",
         "http://0.0.0.0:#{ctx.port}",
-        "http://10.0.0.1:#{ctx.port}",
+        "http://192.0.2.1:#{ctx.port}",
         "http://[::ffff:127.0.0.1]:#{ctx.port}",
         "http://[::]:#{ctx.port}",
         "http://127.1:#{ctx.port}",
         "http://2130706433:#{ctx.port}",
         "http://127.0.0.1.example.invalid:#{ctx.port}",
-        "http://127.0.0.1:#{ctx.port}@10.0.0.1:#{ctx.port}",
-        "http://10.0.0.1:#{ctx.port}#@127.0.0.1:#{ctx.port}",
+        "http://gateway-host.invalid:#{ctx.port}",
+        "http://127.0.0.1:#{ctx.port}@192.0.2.1:#{ctx.port}",
+        "http://192.0.2.1:#{ctx.port}#@127.0.0.1:#{ctx.port}",
         "ftp://127.0.0.1:#{ctx.port}",
         "127.0.0.1:#{ctx.port}"
       ]
