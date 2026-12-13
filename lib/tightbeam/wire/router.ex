@@ -378,6 +378,10 @@ defmodule Tightbeam.Wire.Router do
     end
   end
 
+  get "/agent/credential-health", operation: "http.agent_credential_health" do
+    Tightbeam.CredentialHealth.handle(conn, deps(conn))
+  end
+
   post "/agent/session-diagnose", operation: "http.agent_session_diagnose" do
     Tightbeam.SessionDiagnose.handle(conn, deps(conn))
   end

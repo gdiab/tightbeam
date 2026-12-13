@@ -714,6 +714,31 @@ defmodule Tightbeam.Org do
 
   def active_session_key_by_cli_token(_db, _token), do: nil
 
+  @doc """
+  Classify a session bearer by retained token state without resolving a principal.
+
+  The state is `"active"`, `"retired"`, or `nil` for an unknown token.
+  """
+  @spec credential_state_by_cli_token(db(), String.t()) ::
+          {:ok, String.t() | nil} | {:error, term()}
+  def credential_state_by_cli_token(db \\ Tightbeam.DB, token)
+
+  def credential_state_by_cli_token(db, token) when is_binary(token) do
+    case DB.query_for(
+           db,
+           "auth.session_by_cli_token",
+           "SELECT state FROM sessions WHERE cliToken = ?1",
+           [token]
+         ) do
+      {:ok, [[state]]} when state in ["active", "retired"] -> {:ok, state}
+      {:ok, []} -> {:ok, nil}
+      {:ok, _rows} -> {:error, :invalid_credential_rows}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def credential_state_by_cli_token(_db, _token), do: {:ok, nil}
+
   # SQLite and exception messages can contain data. Only known database
   # diagnostics and exception types from this read are safe to log.
   defp session_token_lookup_failure(%MatchError{term: {:error, message}}),

@@ -269,6 +269,7 @@ edges Tightbeam.ProviderAccounts
 wire Tightbeam.AdminProjection
 wire Tightbeam.CliCompatibility
 wire Tightbeam.ConnRegistry
+wire Tightbeam.CredentialHealth
 wire Tightbeam.D1Read
 wire Tightbeam.ListenerLifecycle
 wire Tightbeam.ListenerLifecycle.Plug
