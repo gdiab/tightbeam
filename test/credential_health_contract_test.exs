@@ -431,6 +431,61 @@ defmodule Tightbeam.CredentialHealthContractTest do
       assert response.status == 200
       assert JSON.decode!(response.resp_body)["instance"] == ctx.instance
     end
+
+    test "an instance supplied in the deps is kept, not derived again", ctx do
+      supplied = %{"id" => String.duplicate("d", 64), "host" => "supplied-host"}
+
+      router =
+        Router.init(
+          db: ctx.db,
+          base_dir: ctx.base,
+          cli_token: @org_token,
+          conn_registry: start_registry(),
+          handlers: %{},
+          diagnostics_emit: fn _record -> :accepted end,
+          credential_health_instance: supplied
+        )
+
+      assert JSON.decode!(health(router, "Bearer #{@org_token}").resp_body)["instance"] ==
+               supplied
+    end
+  end
+
+  describe "production mount" do
+    # The gateway hands Bandit its router deps as a map, wrapped by ListenerLifecycle,
+    # without calling Router.init itself.
+    test "the gateway's listener wrapper derives the instance from map deps", ctx do
+      registry = start_registry()
+      owner = start_supervised!({Tightbeam.ListenerLifecycle, name: nil, emit: fn _ -> :ok end})
+
+      deps = %{
+        db: ctx.db,
+        base_dir: ctx.base,
+        cli_token: @org_token,
+        conn_registry: registry,
+        handlers: %{},
+        diagnostics_emit: fn _record -> :accepted end
+      }
+
+      listener =
+        start_supervised!(
+          Tightbeam.ListenerLifecycle.listener_spec(
+            [plug: {Router, deps}, port: 0, ip: {127, 0, 0, 1}, startup_log: false],
+            owner
+          )
+        )
+
+      {:ok, {_bound_ip, port}} = ThousandIsland.listener_info(listener)
+
+      File.write!(
+        Path.join(ctx.base, "gateway.json"),
+        JSON.encode!(%{port: port, cliToken: @org_token})
+      )
+
+      outcome = invoke(ctx, ["--expect-instance", ctx.instance["id"]])
+      assert outcome.status == 0
+      assert outcome.stdout == expected_line(%{ctx | port: port}, "ok")
+    end
   end
 
   describe "absent credentials" do
@@ -608,15 +663,17 @@ defmodule Tightbeam.CredentialHealthContractTest do
       end
     end
 
-    test "the window is 60 seconds: still closed after 30, open again after 61", ctx do
+    # Every recorded request is placed `age` ms in the past. One second of slack keeps the
+    # closed case independent of scheduling delay, so the window is pinned to (59 s, 60 s].
+    test "the window is 60 seconds: closed 59 seconds on, open 60.001 seconds on", ctx do
       registry = start_registry()
       router = router(ctx, ctx.base, registry)
       for _ <- 1..60, do: assert(health(router, "Bearer #{@org_token}").status == 200)
 
-      age_rate_windows(registry, 30_000)
+      set_rate_window_age(registry, 59_000)
       assert health(router, "Bearer #{@org_token}").status == 429
 
-      age_rate_windows(registry, 31_000)
+      set_rate_window_age(registry, 60_001)
       assert health(router, "Bearer #{@org_token}").status == 200
     end
 
@@ -776,12 +833,15 @@ defmodule Tightbeam.CredentialHealthContractTest do
     Router.call(conn, router)
   end
 
-  # Moves every recorded request `ms` into the past, as if that much time had passed.
-  defp age_rate_windows(registry, ms) do
+  # Places every recorded request `age` ms before now. The window's cleanup deadline
+  # stays in the future so the periodic sweep cannot drop it mid-test.
+  defp set_rate_window_age(registry, age) do
     :sys.replace_state(registry, fn state ->
+      now = System.monotonic_time(:millisecond)
+
       windows =
-        Map.new(state.rate_windows, fn {key, {timestamps, expires}} ->
-          {key, {Enum.map(timestamps, &(&1 - ms)), expires - ms}}
+        Map.new(state.rate_windows, fn {key, {timestamps, _expires}} ->
+          {key, {Enum.map(timestamps, fn _ -> now - age end), now + 60_000}}
         end)
 
       %{state | rate_windows: windows}
