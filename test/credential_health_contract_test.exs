@@ -369,6 +369,52 @@ defmodule Tightbeam.CredentialHealthContractTest do
     end
   end
 
+  describe "absent credentials" do
+    test "a missing or malformed bearer is auth_failed without any session lookup", ctx do
+      parent = self()
+      registry = :"credential_health_contract_absent_#{System.unique_integer([:positive])}"
+      start_supervised!({ConnRegistry, name: registry}, id: registry)
+
+      router =
+        Router.init(
+          db: nil,
+          base_dir: ctx.base,
+          cli_token: @org_token,
+          conn_registry: registry,
+          handlers: %{},
+          diagnostics_emit: fn record ->
+            send(parent, {:contract_diagnostic, record.event})
+            :accepted
+          end,
+          credential_health_session_lookup: fn _db, _token ->
+            send(parent, :contract_session_lookup)
+            {:ok, nil}
+          end
+        )
+
+      for headers <- [
+            [],
+            [{"authorization", ""}],
+            [{"authorization", "Bearer "}],
+            [{"authorization", "Basic #{@org_token}"}],
+            [{"authorization", "bearer #{@org_token}"}],
+            [{"authorization", "Bearer a"}, {"authorization", "Bearer b"}]
+          ] do
+        conn =
+          Enum.reduce(headers, Plug.Test.conn(:get, "/agent/credential-health"), fn {k, v}, c ->
+            %{c | req_headers: c.req_headers ++ [{k, v}]}
+          end)
+
+        response = Router.call(conn, router)
+        assert response.status == 200, inspect(headers)
+        assert JSON.decode!(response.resp_body)["result"] == "auth_failed", inspect(headers)
+        refute_received :contract_session_lookup, inspect(headers)
+        assert_received {:contract_diagnostic, "http_response_terminal"}
+        refute_received {:contract_diagnostic, _other}, inspect(headers)
+      end
+    end
+  end
+
   describe "response size bound" do
     # A body the client would otherwise accept, padded with JSON whitespace: 4096 bytes is
     # read and validated, 4097 is refused before validation.
