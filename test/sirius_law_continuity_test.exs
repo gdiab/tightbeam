@@ -350,7 +350,10 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     flat = RailScopeMigration.plan!(ctx.base, nil, nil, law_view: :legacy_flat)
     assert flat.rail_map[@learned_statute] == @learned_statute
     assert flat.rail_map[@org_statute] == @org_statute
-    assert RailScopeMigration.plan!(ctx.base).rail_map[@learned_statute] == :ambiguous
+    # The official view, which the stock conversion uses, still refuses both.
+    official = RailScopeMigration.plan!(ctx.base)
+    assert official.rail_map[@learned_statute] == :ambiguous
+    assert official.rail_map[@org_statute] == :ambiguous
   end
 
   # Two bundles share a short name and no flat rail declares it: a bare
@@ -380,6 +383,24 @@ defmodule Tightbeam.SiriusLawContinuityTest do
 
     assert snapshot(ctx.dir) == before
     refute RailScopeMigration.identity_deferred?(ctx.db)
+
+    # A base that already deferred, as Sirius has, refuses on each later boot.
+    assert %{"status" => "identity-deferred"} = RailScopeMigration.first_boot!(ctx.base, ctx.db)
+
+    for family <- @row_families do
+      insert_row_naming!(ctx.db, family, "shared-guard")
+      rows = rows_naming(ctx.db)
+
+      assert_raise ArgumentError, ~r/names ambiguous rail shared-guard/, fn ->
+        RailScopeMigration.first_boot!(ctx.base, ctx.db)
+      end
+
+      assert rows_naming(ctx.db) == rows, family
+      clear_rows!(ctx.db)
+    end
+
+    assert snapshot(ctx.dir) == before
+    assert RailScopeMigration.identity_deferred?(ctx.db)
   end
 
   # A flat rule and a kungfu statute share a short name. A row naming the
@@ -823,8 +844,6 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     ])
   end
 
-  # The law the gateway serves now, per archetype: every loaded statute, rule,
-  # policy and reaction whose scope covers that archetype.
   # A kungfu bundle declaring one statute per short name, scoped to its own
   # archetype.
   defp guard_bundle!(dir, bundle, shorts) do
@@ -1002,6 +1021,8 @@ defmodule Tightbeam.SiriusLawContinuityTest do
     end
   end
 
+  # The law the gateway serves now, per archetype: every loaded statute, rule,
+  # policy and reaction whose scope covers that archetype.
   defp served_law(roles) do
     snapshot = Rules.effective_snapshot()
 
