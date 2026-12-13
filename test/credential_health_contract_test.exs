@@ -66,6 +66,7 @@ defmodule Tightbeam.CredentialHealthContractTest do
       home: home,
       cwd: cwd,
       base: base,
+      db: db,
       port: gateway.port,
       retired: retired,
       instance: Tightbeam.CredentialHealth.instance(base)
@@ -536,7 +537,14 @@ defmodule Tightbeam.CredentialHealthContractTest do
         {body.(%{"version" => String.duplicate("9", 65)}), "unavailable"},
         {body.(%{"version" => ""}), "unavailable"},
         {body.(%{"version" => "0.1.17\u00e9"}), "unavailable"},
-        {body.(%{"instance" => %{ctx.instance | "host" => "a\u0007b"}}), "unavailable"}
+        {body.(%{"instance" => %{ctx.instance | "host" => "a\u0007b"}}), "unavailable"},
+        {body.(%{
+           "instance" => %{ctx.instance | "id" => String.slice(ctx.instance["id"], 1..-1//1)}
+         }), "unavailable"},
+        {body.(%{"instance" => %{ctx.instance | "id" => ctx.instance["id"] <> "0"}}),
+         "unavailable"},
+        {body.(%{"instance" => %{ctx.instance | "id" => String.upcase(ctx.instance["id"])}}),
+         "unavailable"}
       ]
 
       for {encoded, expected} <- cases do
@@ -583,6 +591,205 @@ defmodule Tightbeam.CredentialHealthContractTest do
       end
     end
   end
+
+  describe "rate limit" do
+    test "the limit is one global window of 60 requests, whatever the bearer", ctx do
+      router = router(ctx, ctx.base, start_registry())
+
+      for n <- 1..60 do
+        assert health(router, "Bearer UNKNOWN-#{n}").status == 200, "request #{n}"
+      end
+
+      for authorization <- ["Bearer UNKNOWN-61", "Bearer #{@org_token}", nil] do
+        limited = health(router, authorization)
+        assert limited.status == 429, inspect(authorization)
+        assert limited.resp_body == ~s({"schemaVersion":1})
+        assert Plug.Conn.get_resp_header(limited, "cache-control") == ["no-store"]
+      end
+    end
+
+    test "the window is 60 seconds: still closed after 30, open again after 61", ctx do
+      registry = start_registry()
+      router = router(ctx, ctx.base, registry)
+      for _ <- 1..60, do: assert(health(router, "Bearer #{@org_token}").status == 200)
+
+      age_rate_windows(registry, 30_000)
+      assert health(router, "Bearer #{@org_token}").status == 429
+
+      age_rate_windows(registry, 31_000)
+      assert health(router, "Bearer #{@org_token}").status == 200
+    end
+
+    test "an unreachable rate limiter is 503 with the schema-only body, never cached", ctx do
+      missing = :"credential_health_contract_missing_#{System.unique_integer([:positive])}"
+      unavailable = health(router(ctx, ctx.base, missing), "Bearer #{@org_token}")
+      assert unavailable.status == 503
+      assert unavailable.resp_body == ~s({"schemaVersion":1})
+      assert Plug.Conn.get_resp_header(unavailable, "cache-control") == ["no-store"]
+    end
+  end
+
+  describe "exact credential match" do
+    test "prefixes and extensions of the organization and session tokens are auth_failed",
+         ctx do
+      active =
+        Org.create(ctx.db, %{
+          session_key: "contract-active",
+          display_name: "contract-active",
+          owner_user_id: "contract-owner",
+          origin: "user:contract-owner",
+          archetype: "default",
+          host: "testhost",
+          harness: "claude",
+          provider: "anthropic",
+          model: Model.new("fable")
+        })
+
+      router = router(ctx, ctx.base, start_registry())
+
+      for token <- [@org_token, active.cli_token] do
+        assert JSON.decode!(health(router, "Bearer " <> token).resp_body)["result"] == "ok"
+
+        for variant <- [
+              String.first(token),
+              String.slice(token, 0..-2//1),
+              token <> "x"
+            ] do
+          response = health(router, "Bearer " <> variant)
+          assert response.status == 200, variant
+          assert JSON.decode!(response.resp_body)["result"] == "auth_failed", variant
+        end
+      end
+    end
+  end
+
+  describe "canonical base dir" do
+    test "a base dir reached through a symlink binds by its canonical path on both sides",
+         ctx do
+      link_home = Path.join(ctx.root, "home-link")
+      File.ln_s!(ctx.home, link_home)
+      configured = Path.join(link_home, ".tightbeam")
+      refute instance_digest(configured) == ctx.instance["id"]
+
+      port = gateway(ctx.db, configured).port
+
+      File.write!(
+        Path.join(ctx.base, "gateway.json"),
+        JSON.encode!(%{port: port, cliToken: @org_token})
+      )
+
+      outcome = invoke(ctx, [], HOME: link_home)
+      assert outcome.status == 0
+      assert outcome.stdout == expected_line(%{ctx | port: port}, "ok")
+    end
+  end
+
+  describe "discovery fallthrough" do
+    # /usr/bin/env sets the variables: an Erlang port drops a variable whose value is "".
+    test "a lone or empty TIGHTBEAM_URL or TIGHTBEAM_TOKEN falls through to default", ctx do
+      decoy = fixed_body_server("decoy")
+
+      for assign <- [
+            [{"TIGHTBEAM_URL", "http://127.0.0.1:#{decoy}"}],
+            [{"TIGHTBEAM_URL", "http://127.0.0.1:#{decoy}"}, {"TIGHTBEAM_TOKEN", ""}],
+            [{"TIGHTBEAM_URL", ""}, {"TIGHTBEAM_TOKEN", @org_token}],
+            [{"TIGHTBEAM_TOKEN", @org_token}]
+          ] do
+        outcome = invoke(ctx, [], assign: assign)
+        assert outcome.status == 0, inspect(assign)
+        assert outcome.stdout == expected_line(ctx, "ok"), inspect(assign)
+      end
+    end
+
+    test "a gateway.json url wins over its port and carries no implicit binding", ctx do
+      other = %{"id" => String.duplicate("c", 64), "host" => "other-host"}
+
+      url_port =
+        fixed_body_server(
+          JSON.encode!(%{
+            schemaVersion: 1,
+            result: "ok",
+            instance: other,
+            version: CliCompatibility.required_version()
+          })
+        )
+
+      File.write!(
+        Path.join(ctx.base, "gateway.json"),
+        JSON.encode!(%{url: "http://127.0.0.1:#{url_port}", port: ctx.port, cliToken: @org_token})
+      )
+
+      outcome = invoke(ctx, [])
+      assert outcome.status == 0
+
+      assert outcome.stdout ==
+               expected_line(%{ctx | port: url_port, instance: other}, "ok")
+    end
+
+    test "a dangling session file stops discovery as config and unavailable", ctx do
+      File.ln_s!(Path.join(ctx.root, "absent-session"), Path.join(ctx.cwd, ".tightbeam-session"))
+      outcome = invoke(ctx, [])
+      assert outcome.status == 1
+
+      assert outcome.stdout ==
+               ~s({"endpoint":null,"endpointSource":"config","instance":null,) <>
+                 ~s("result":"unavailable","version":null}\n)
+    end
+  end
+
+  describe "help" do
+    test "the command is listed in the CLI help", ctx do
+      {help, 0} = System.cmd(@cli, ["--help"], env: [{"HOME", ctx.home}])
+
+      assert help =~
+               "  credential-health [--expect-instance <id>]\n" <>
+                 "      Check this standard client's discovered credential, loopback endpoint,\n" <>
+                 "      gateway instance and required version without application effects.\n"
+    end
+  end
+
+  defp start_registry do
+    registry = :"credential_health_contract_rate_#{System.unique_integer([:positive])}"
+    start_supervised!({ConnRegistry, name: registry}, id: registry)
+    registry
+  end
+
+  defp router(ctx, base_dir, registry) do
+    Router.init(
+      db: ctx.db,
+      base_dir: base_dir,
+      cli_token: @org_token,
+      conn_registry: registry,
+      handlers: %{},
+      diagnostics_emit: fn _record -> :accepted end
+    )
+  end
+
+  defp health(router, authorization) do
+    conn = Plug.Test.conn(:get, "/agent/credential-health")
+
+    conn =
+      if authorization,
+        do: Plug.Conn.put_req_header(conn, "authorization", authorization),
+        else: conn
+
+    Router.call(conn, router)
+  end
+
+  # Moves every recorded request `ms` into the past, as if that much time had passed.
+  defp age_rate_windows(registry, ms) do
+    :sys.replace_state(registry, fn state ->
+      windows =
+        Map.new(state.rate_windows, fn {key, {timestamps, expires}} ->
+          {key, {Enum.map(timestamps, &(&1 - ms)), expires - ms}}
+        end)
+
+      %{state | rate_windows: windows}
+    end)
+  end
+
+  defp instance_digest(path),
+    do: :crypto.hash(:sha256, "tightbeam-instance-v1\n" <> path) |> Base.encode16(case: :lower)
 
   defmodule FixedBody do
     @moduledoc false
@@ -640,6 +847,12 @@ defmodule Tightbeam.CredentialHealthContractTest do
 
   defp invoke(ctx, args, overrides \\ []) do
     {decode, overrides} = Keyword.pop(overrides, :decode, true)
+    {assign, overrides} = Keyword.pop(overrides, :assign, [])
+
+    assign =
+      if assign == [],
+        do: [],
+        else: ["/usr/bin/env" | Enum.map(assign, fn {name, value} -> "#{name}=#{value}" end)]
 
     env = [
       {"HOME", ctx.home},
@@ -667,11 +880,8 @@ defmodule Tightbeam.CredentialHealthContractTest do
           ~S(stdout=$1; stderr=$2; shift 2; exec "$@" >"$stdout" 2>"$stderr"),
           "credential-health-contract",
           stdout_path,
-          stderr_path,
-          @cli,
-          "credential-health"
-          | args
-        ],
+          stderr_path
+        ] ++ assign ++ [@cli, "credential-health" | args],
         cd: ctx.cwd,
         env: env
       )
